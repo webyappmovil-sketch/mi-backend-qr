@@ -347,6 +347,7 @@ fetch('/health').then(r => r.json()).then(j => { $('version').textContent = 'v' 
     }
     document.title = D.negocio;
     $('negocio').textContent = D.negocio;
+    fetch(`/api/publico/qr/${ID}/visita`, { method: 'POST', keepalive: true }).catch(() => {});
     if (D.tipo === 'Ruleta') pantallaRuleta();
     else if (D.tipo === 'Enlaces') pantallaEnlaces();
     else if (D.tipo === 'Texto') pantallaTexto();

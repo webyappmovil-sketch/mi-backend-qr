@@ -1,22 +1,33 @@
 /**
- * Reglas de planes, prueba gratuita y fechas (hora de Madrid).
+ * Reglas de planes, vencimiento de pago y fechas (hora de Madrid).
  *
- * Plan "Gratuito" = valor 'Starter' en la base de datos (así no hay que
- * migrar el tipo ENUM de la columna plan_actual).
+ * Nombres técnicos (columna plan_actual): Starter = Básico · Pro = Comercial · Business = Premium.
+ * Precios, nombres y enlaces de cobro: ver src/config/pais.js.
+ *
+ * No hay plan gratuito ni prueba. Cada pago cubre un mes; si pasa el vencimiento
+ * el QR se bloquea de inmediato (SIN periodo de gracia).
  */
+
+import { PAIS } from '../config/pais.js';
 
 export const TZ = 'Europe/Madrid';
 const DIA_MS = 24 * 60 * 60 * 1000;
 
-export const DIAS_PRUEBA = 60;
-export const DIAS_CORTESIA = 7;
-
 export const TIPOS_QR = ['WhatsApp', 'Enlace', 'Enlaces', 'Texto', 'Ruleta'];
 
 export const PLANES = {
-  Starter:  { nombre: 'Gratuito', maxQR: 1,  tipos: ['WhatsApp', 'Enlace'], ruleta: false, metricas: false },
-  Pro:      { nombre: 'Pro',      maxQR: 5,  tipos: TIPOS_QR,              ruleta: true,  metricas: true },
-  Business: { nombre: 'Business', maxQR: 50, tipos: TIPOS_QR,              ruleta: true,  metricas: true }
+  Starter: {
+    nombre: PAIS.planes.Starter.nombre, maxQR: 1, tipos: ['Ruleta', 'Enlace', 'WhatsApp'],
+    maxEnlacesRuleta: 1, maxEnlacesPagina: 0, ruleta: true, metricas: true
+  },
+  Pro: {
+    nombre: PAIS.planes.Pro.nombre, maxQR: 5, tipos: TIPOS_QR,
+    maxEnlacesRuleta: 5, maxEnlacesPagina: 5, ruleta: true, metricas: true
+  },
+  Business: {
+    nombre: PAIS.planes.Business.nombre, maxQR: 50, tipos: TIPOS_QR,
+    maxEnlacesRuleta: 5, maxEnlacesPagina: 5, ruleta: true, metricas: true
+  }
 };
 
 export function reglasPlan(plan) {
@@ -27,34 +38,29 @@ export function tipoPermitido(plan, tipo) {
   return reglasPlan(plan).tipos.includes(tipo);
 }
 
-/** Fin de la prueba para un negocio gratuito nuevo */
-export function calcularFinPrueba(desde = new Date()) {
-  return new Date(desde.getTime() + DIAS_PRUEBA * DIA_MS);
+/** Un mes después (mismo día del mes siguiente) */
+export function masUnMes(fecha) {
+  const d = new Date(fecha);
+  d.setMonth(d.getMonth() + PAIS.mesesPorPago);
+  return d;
 }
 
 /**
- * Estado de la prueba gratuita.
- *  - sinPrueba: plan de pago o negocio antiguo sin caducidad
- *  - activa:    dentro de los 60 días
- *  - cortesia:  pasaron los 60 días pero el QR aún funciona (7 días)
- *  - pausada:   el QR ya no redirige
+ * Estado del pago de un negocio:
+ *  - pendiente:  aún no ha pagado (QR bloqueado)
+ *  - activo:     pagado y dentro de su mes
+ *  - vencido:    pasó el vencimiento (QR bloqueado, sin gracia)
+ *  - suspendido: bloqueado a mano por el administrador
  */
-export function estadoPrueba(negocio, ahora = new Date()) {
-  if (!negocio || negocio.plan_actual !== 'Starter' || !negocio.prueba_fin) {
-    return { estado: 'sinPrueba', diasRestantes: null, pausado: false };
-  }
-  const fin = new Date(negocio.prueba_fin).getTime();
-  const t = ahora.getTime();
-  const diasRestantes = Math.ceil((fin - t) / DIA_MS);
+export function estadoPago(negocio, ahora = new Date()) {
+  if (!negocio) return { estado: 'pendiente', vence: null, diasRestantes: null };
+  if (negocio.estado_suscripcion === 'Suspendido') return { estado: 'suspendido', vence: null, diasRestantes: null };
+  if (negocio.estado_suscripcion !== 'Activo') return { estado: 'pendiente', vence: null, diasRestantes: null };
 
-  if (t <= fin) return { estado: 'activa', diasRestantes, pausado: false, fin: new Date(fin) };
-  if (t <= fin + DIAS_CORTESIA * DIA_MS) {
-    return {
-      estado: 'cortesia', diasRestantes: 0, pausado: false, fin: new Date(fin),
-      cortesiaHasta: new Date(fin + DIAS_CORTESIA * DIA_MS)
-    };
-  }
-  return { estado: 'pausada', diasRestantes: 0, pausado: true, fin: new Date(fin) };
+  const vence = negocio.fecha_proximo_pago ? new Date(negocio.fecha_proximo_pago) : null;
+  if (!vence) return { estado: 'activo', vence: null, diasRestantes: null };
+  if (ahora.getTime() > vence.getTime()) return { estado: 'vencido', vence, diasRestantes: 0 };
+  return { estado: 'activo', vence, diasRestantes: Math.ceil((vence.getTime() - ahora.getTime()) / DIA_MS) };
 }
 
 /* ───────── Fechas en hora de Madrid ───────── */

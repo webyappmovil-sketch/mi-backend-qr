@@ -35,24 +35,23 @@
   <main class="max-w-6xl mx-auto px-4 py-6">
     <div class="grid sm:grid-cols-3 gap-4 mb-8">
       <div class="bg-white rounded-2xl border border-slate-200 p-5">
-                <p class="text-sm text-slate-500">MRR (cuotas mensuales)</p>
+        <p class="text-sm text-slate-500">Ingresos mensuales de planes vigentes</p>
         <p class="text-3xl font-extrabold mt-1" id="m-mrr">—</p>
-        <p class="text-sm text-slate-500 mt-3">Impresiones cobradas</p>
-        <p class="text-xl font-bold text-green-700" id="m-impresiones">—</p>
+        <p class="text-xs text-slate-400 mt-1">Suma de los planes al día de pago. Sin IVA.</p>
       </div>
       <div class="bg-white rounded-2xl border border-slate-200 p-5">
         <p class="text-sm text-slate-500">Negocios activos</p>
         <p class="text-3xl font-extrabold mt-1" id="m-activos">—</p>
       </div>
-      <div class="bg-white rounded-2xl border border-slate-200 p-5">
-        <p class="text-sm text-slate-500">Pedidos impresión pendientes</p>
-        <p class="text-3xl font-extrabold text-amber-600 mt-1" id="m-pedidos">—</p>
-      </div>
+      <button type="button" onclick="cambiarTab('pagos')" class="text-left bg-white rounded-2xl border border-slate-200 p-5 hover:border-amber-400">
+        <p class="text-sm text-slate-500">Pagos por confirmar</p>
+        <p class="text-3xl font-extrabold text-amber-600 mt-1" id="m-porconfirmar">—</p>
+        <p class="text-xs text-slate-400 mt-1">Pulsa para revisarlos</p>
+      </button>
     </div>
 
     <div class="flex gap-2 mb-6 overflow-x-auto pb-1">
       <button class="tab-btn active flex-shrink-0 px-4 py-2 rounded-lg border-2 border-transparent text-sm font-semibold" data-tab="negocios" onclick="cambiarTab('negocios')">🏢 Negocios</button>
-      <button class="tab-btn flex-shrink-0 px-4 py-2 rounded-lg border-2 border-transparent text-sm font-semibold text-slate-500" data-tab="pedidos" onclick="cambiarTab('pedidos')">🖨️ Pedidos de Impresión</button>
           <button class="tab-btn flex-shrink-0 px-4 py-2 rounded-lg border-2 border-transparent text-sm font-semibold text-slate-500" data-tab="vendedores" onclick="cambiarTab('vendedores')">Vendedores</button>
       <button class="tab-btn flex-shrink-0 px-4 py-2 rounded-lg border-2 border-transparent text-sm font-semibold text-slate-500" data-tab="pagos" onclick="cambiarTab('pagos')">💰 Pagos</button>
     </div>
@@ -80,6 +79,10 @@
           </table>
         </div>
       </div>
+      <details class="mt-8 bg-white border border-red-200 rounded-2xl p-5" ontoggle="if (this.open) cargarLimpieza()">
+        <summary class="font-semibold text-red-700 cursor-pointer">Zona peligrosa: borrar los datos de prueba</summary>
+        <div id="limpieza-contenido" class="mt-3 text-sm text-slate-500">Cargando…</div>
+      </details>
     </section>
     <section id="tab-vendedores" class="tab-content hidden">
       <div class="bg-white rounded-2xl border border-slate-200 p-5 mb-6">
@@ -120,15 +123,8 @@
       </div>
     </section>
 
-    <section id="tab-pedidos" class="tab-content hidden">
-      <div class="mb-4">
-        <h2 class="font-bold text-lg">Pedidos de impresión pendientes</h2>
-        <p class="text-sm text-slate-500">Pago recibido · Enviar a imprenta</p>
-      </div>
-      <div id="grid-pedidos" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
-      <p id="pedidos-vacio" class="hidden text-center text-slate-400 py-12 text-sm">No hay pedidos pendientes.</p>
-    </section>
     <section id="tab-pagos" class="tab-content hidden">
+      <div id="panel-solicitudes" class="mb-6"></div>
       <div class="grid sm:grid-cols-3 gap-4 mb-5">
         <div class="bg-white rounded-2xl border border-slate-200 p-5"><p class="text-sm text-slate-500">Cobrado en total</p><p id="p-total" class="text-3xl font-extrabold mt-1">0,00 €</p></div>
         <div class="bg-white rounded-2xl border border-slate-200 p-5"><p class="text-sm text-slate-500">Cobrado este mes</p><p id="p-mes" class="text-3xl font-extrabold mt-1 text-green-700">0,00 €</p></div>
@@ -180,9 +176,8 @@
       document.querySelectorAll('.tab-btn').forEach(e => e.classList.remove('active'));
       document.getElementById('tab-' + id).classList.remove('hidden');
       document.querySelector(`[data-tab="${id}"]`).classList.add('active');
-      if (id === 'pedidos') cargarPedidos();
             if (id === 'vendedores') cargarVendedores();
-      if (id === 'pagos') cargarPagos();
+      if (id === 'pagos') { cargarSolicitudes(); cargarPagos(); }
     }
 
     /* ───────── Pagos ───────── */
@@ -241,11 +236,9 @@
     async function cargarMetricas() {
       try {
         const m = await API.adminMetricas();
-                document.getElementById('m-mrr').textContent = Number(m.mrr || 0).toFixed(2).replace('.', ',') + ' €';
-        const cajaImp = document.getElementById('m-impresiones');
-        if (cajaImp) cajaImp.textContent = Number(m.impresiones || 0).toFixed(2).replace('.', ',') + ' €';
+        document.getElementById('m-mrr').textContent = Number(m.mrr || 0).toFixed(2).replace('.', ',') + ' €';
         document.getElementById('m-activos').textContent = m.activos;
-        document.getElementById('m-pedidos').textContent = m.pedidos_pendientes;
+        document.getElementById('m-porconfirmar').textContent = m.por_confirmar ?? 0;
       } catch (err) {
         toast(err.message, 'error');
       }
@@ -253,36 +246,35 @@
     function textoPagado(n) {
       if (n.pagado_eur == null) return '<span class="text-slate-400 font-normal">—</span>';
       const euros = Number(n.pagado_eur).toFixed(2).replace('.', ',') + ' €';
-      if (n.pagado_detalle === 'mes') {
-        return euros + '<span class="block text-[11px] font-normal text-slate-400">al mes</span>';
-      }
-      return euros + '<span class="block text-[11px] font-normal text-slate-400">' + (n.pagado_detalle || 'impresión') + '</span>';
+      return euros + '<span class="block text-[11px] font-normal text-slate-400">al mes</span>';
     }
     async function cargarNegocios() {
       try {
         const data = await API.adminNegocios();
-        const badge = {
-          Activo: 'bg-green-100 text-green-800',
-          Suspendido: 'bg-red-100 text-red-800',
-          Pendiente_Impresion: 'bg-amber-100 text-amber-800'
-        };
-        const label = {
-          Activo: 'Activo',
-          Suspendido: 'Suspendido',
-          Pendiente_Impresion: 'Pendiente impresión'
-        };
+        const badge = { activo: 'bg-green-100 text-green-800', vencido: 'bg-red-100 text-red-800', suspendido: 'bg-red-100 text-red-800', pendiente: 'bg-amber-100 text-amber-800' };
+        const fechaCorta = iso => new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'short' });
+        const label = n => ({
+          activo: 'Activo' + (n.vence ? ' · hasta ' + fechaCorta(n.vence) : ''),
+          vencido: 'Vencido' + (n.vence ? ' el ' + fechaCorta(n.vence) : ''),
+          suspendido: 'Suspendido',
+          pendiente: 'Pendiente de pago'
+        })[n.estado_pago] || n.estado_pago;
         document.getElementById('tabla-negocios').innerHTML = (data.negocios || []).map(n => `
           <tr class="hover:bg-slate-50">
-            <td class="px-5 py-3 font-medium">${n.nombre_empresa}</td>
-            <td class="px-5 py-3 text-slate-600">${n.email}</td>
-                        <td class="px-5 py-3">${n.vendedor_nombre || 'ECUAWEB'}</td>
-            <td class="px-5 py-3"><span class="text-xs font-semibold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">${n.plan_actual}</span></td>
+            <td class="px-5 py-3 font-medium">${escP(n.nombre_empresa)}</td>
+            <td class="px-5 py-3 text-slate-600">${escP(n.email)}</td>
+            <td class="px-5 py-3">${escP(n.vendedor_nombre || 'Directo')}</td>
+            <td class="px-5 py-3"><span class="text-xs font-semibold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">${escP(n.nombre_plan || n.plan_actual)}</span></td>
             <td class="px-5 py-3 font-semibold text-slate-800">${textoPagado(n)}</td>
-            <td class="px-5 py-3"><span class="text-xs font-semibold px-2 py-0.5 rounded ${badge[n.estado_suscripcion] || ''}">${label[n.estado_suscripcion] || n.estado_suscripcion}</span></td>            <td class="px-5 py-3">
+            <td class="px-5 py-3">
+              <span class="text-xs font-semibold px-2 py-0.5 rounded ${badge[n.estado_pago] || ''}">${escP(label(n))}</span>
+              ${n.solicitud_pendiente ? '<span class="block mt-1 text-[11px] font-semibold text-amber-700">Pago por confirmar</span>' : ''}
+            </td>
+            <td class="px-5 py-3">
               <div class="flex gap-2">
-                ${n.estado_suscripcion !== 'Activo' ? `<button onclick="cambiarEstado('${n.id}','Activo')" class="text-xs font-semibold text-brand-600 hover:text-brand-700">Activar</button>` : ''}
-                ${n.estado_suscripcion !== 'Suspendido' ? `<button onclick="cambiarEstado('${n.id}','Suspendido')" class="text-xs font-semibold text-red-500 hover:text-red-600">Suspender</button>` : ''}
-                <button onclick="eliminarNegocio('${n.id}')" class="text-xs font-semibold text-slate-400 hover:text-red-600">Eliminar</button>
+                ${n.estado_pago !== 'activo' ? `<button onclick="cambiarEstado('${escP(n.id)}','Activo')" class="text-xs font-semibold text-brand-600 hover:text-brand-700">Activar 1 mes</button>` : ''}
+                ${n.estado_suscripcion !== 'Suspendido' ? `<button onclick="cambiarEstado('${escP(n.id)}','Suspendido')" class="text-xs font-semibold text-red-500 hover:text-red-600">Suspender</button>` : ''}
+                <button onclick="eliminarNegocio('${escP(n.id)}')" class="text-xs font-semibold text-slate-400 hover:text-red-600">Eliminar</button>
               </div>
             </td>
           </tr>
@@ -290,6 +282,68 @@
       } catch (err) {
         toast(err.message, 'error');
       }
+    }
+
+    /* ───────── Pagos por confirmar (cobro manual con Revolut) ───────── */
+    async function cargarSolicitudes() {
+      const cont = document.getElementById('panel-solicitudes');
+      try {
+        const d = await API.request('/api/admin/solicitudes-pago?estado=Pendiente');
+        const lista = d.solicitudes || [];
+        if (!lista.length) { cont.innerHTML = '<div class="bg-white rounded-2xl border border-slate-200 p-5 text-sm text-slate-500">No hay pagos por confirmar.</div>'; return; }
+        cont.innerHTML = `<div class="bg-amber-50 border border-amber-200 rounded-2xl overflow-hidden">
+          <div class="p-4 border-b border-amber-200"><h2 class="font-bold">Pagos por confirmar (${lista.length})</h2>
+            <p class="text-xs text-amber-900/80">Mira en Revolut que ha entrado el importe, con el nombre que indica el negocio. Al confirmar se activa el plan un mes.</p></div>
+          <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="text-left text-amber-900/70"><tr>
+            <th class="px-4 py-2 font-medium">Negocio</th><th class="px-4 py-2 font-medium">Plan e importe</th><th class="px-4 py-2 font-medium">Pagó como</th><th class="px-4 py-2 font-medium">Referencia</th><th class="px-4 py-2 font-medium">Fecha</th><th></th></tr></thead>
+          <tbody class="divide-y divide-amber-100 bg-white">${lista.map(x => `<tr>
+            <td class="px-4 py-3"><p class="font-medium">${escP(x.negocio)}</p><p class="text-xs text-slate-400">${escP(x.negocio_email || '')}${x.negocio_whatsapp ? ' · ' + escP(x.negocio_whatsapp) : ''}</p></td>
+            <td class="px-4 py-3">${escP(x.nombre_plan)}<p class="font-semibold">${escP(euros(x.importe_centimos))}</p></td>
+            <td class="px-4 py-3">${escP(x.pagador_nombre)}${x.comentario ? '<p class="text-xs text-slate-400">' + escP(x.comentario) + '</p>' : ''}</td>
+            <td class="px-4 py-3 font-mono text-xs">${escP(x.referencia || '')}</td>
+            <td class="px-4 py-3 whitespace-nowrap text-slate-500">${escP(fechaPago(x.creada))}</td>
+            <td class="px-4 py-3 whitespace-nowrap"><button onclick="confirmarSolicitud('${escP(x.id)}')" class="text-xs font-semibold bg-green-600 text-white px-3 py-1.5 rounded-lg">Confirmar</button>
+              <button onclick="rechazarSolicitud('${escP(x.id)}')" class="text-xs font-semibold text-red-600 px-2 py-1.5">Rechazar</button></td>
+          </tr>`).join('')}</tbody></table></div></div>`;
+      } catch (err) { toast(err.message, 'error'); }
+    }
+    async function confirmarSolicitud(id) {
+      if (!confirm('¿Confirmas que has recibido este pago? Se activará el plan un mes.')) return;
+      try { await API.request(`/api/admin/solicitudes-pago/${id}/confirmar`, { method: 'POST' }); toast('Pago confirmado y plan activado', 'success'); await Promise.all([cargarSolicitudes(), cargarPagos(), cargarNegocios(), cargarMetricas()]); }
+      catch (err) { toast(err.message, 'error'); cargarSolicitudes(); }
+    }
+    async function rechazarSolicitud(id) {
+      const motivo = prompt('Motivo del rechazo (lo verá el negocio):', 'No he encontrado el pago. Revisa el nombre e inténtalo de nuevo.');
+      if (motivo === null) return;
+      try { await API.request(`/api/admin/solicitudes-pago/${id}/rechazar`, { method: 'POST', body: JSON.stringify({ motivo }) }); toast('Solicitud rechazada', 'success'); await Promise.all([cargarSolicitudes(), cargarMetricas()]); }
+      catch (err) { toast(err.message, 'error'); }
+    }
+
+    /* ───────── Limpieza de datos de prueba ───────── */
+    async function cargarLimpieza() {
+      const cont = document.getElementById('limpieza-contenido');
+      try {
+        const d = await API.request('/api/admin/limpieza');
+        const c = d.conteos;
+        const resumen = `Se borrarían: ${c.negocios} negocios, ${c.vendedores} vendedores, ${c.qrs} QR, ${c.participaciones} participantes de la ruleta, ${c.pagos} pagos, ${c.solicitudes_pago} solicitudes de pago y ${c.escaneos} escaneos. ${d.se_conserva}.`;
+        cont.innerHTML = d.permitida
+          ? `<p class="text-sm text-slate-600 mb-3">${escP(resumen)}</p>
+             <p class="text-sm text-red-700 mb-2">No se puede deshacer. Haz antes una copia en Neon.</p>
+             <input id="limpieza-confirmacion" placeholder="Escribe BORRAR TODO" class="border border-red-200 rounded-lg px-3 py-2 text-sm w-56 mr-2">
+             <button onclick="ejecutarLimpieza()" class="text-sm font-semibold bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg">Borrar todo</button>`
+          : `<p class="text-sm text-slate-600 mb-2">${escP(resumen)}</p>
+             <p class="text-sm text-slate-500">La limpieza está desactivada por seguridad. Para activarla: en Render añade la variable <code class="bg-slate-100 px-1 rounded">PERMITIR_LIMPIEZA</code> con el valor <code class="bg-slate-100 px-1 rounded">SI</code>, espera a que se reinicie, vuelve aquí, borra y <strong>quita la variable</strong>.</p>`;
+      } catch (err) { cont.innerHTML = '<p class="text-sm text-red-600">' + escP(err.message) + '</p>'; }
+    }
+    async function ejecutarLimpieza() {
+      const conf = document.getElementById('limpieza-confirmacion').value.trim();
+      if (conf !== 'BORRAR TODO') return toast('Escribe exactamente BORRAR TODO', 'error');
+      if (!confirm('Última comprobación: se borrarán TODOS los negocios, vendedores y datos. ¿Seguro?')) return;
+      try {
+        await API.request('/api/admin/limpieza', { method: 'POST', body: JSON.stringify({ confirmacion: conf }) });
+        toast('Datos de prueba borrados. Solo queda tu cuenta de administrador.', 'success');
+        await Promise.all([cargarNegocios(), cargarMetricas(), cargarLimpieza()]);
+      } catch (err) { toast(err.message, 'error'); }
     }
    
         async function eliminarNegocio(id) {
@@ -333,16 +387,16 @@
         }
         body.innerHTML = lista.map(function (v) {
           return '<tr>' +
-            '<td class="px-5 py-3 font-semibold">' + v.nombre + '</td>' +
-            '<td class="px-5 py-3">' + v.email + '</td>' +
-            '<td class="px-5 py-3">' + v.telefono + '</td>' +
-            '<td class="px-5 py-3"><button type="button" class="text-xs font-semibold text-green-700" onclick="copiarTextoDirecto(\'' + v.enlace + '\')">Copiar enlace</button></td>' +
-            '<td class="px-5 py-3">' + v.estado + '</td>' +
+            '<td class="px-5 py-3 font-semibold">' + escP(v.nombre) + '</td>' +
+            '<td class="px-5 py-3">' + escP(v.email) + '</td>' +
+            '<td class="px-5 py-3">' + escP(v.telefono) + '</td>' +
+            '<td class="px-5 py-3"><button type="button" class="text-xs font-semibold text-green-700" onclick="copiarTextoDirecto(\'' + escP(v.enlace) + '\')">Copiar enlace</button></td>' +
+            '<td class="px-5 py-3">' + escP(v.estado) + '</td>' +
             '<td class="px-5 py-3">' +
               (v.estado !== 'Activo'
-                ? '<button onclick="estadoVendedor(\'' + v.id + '\',\'Activo\')" class="text-xs font-semibold text-green-700">Activar</button>'
-                : '<button onclick="estadoVendedor(\'' + v.id + '\',\'Bloqueado\')" class="text-xs font-semibold text-amber-600">Bloquear</button>') +
-              ' <button onclick="eliminarVendedor(\'' + v.id + '\')" class="text-xs font-semibold text-red-500">Eliminar</button>' +
+                ? '<button onclick="estadoVendedor(\'' + escP(v.id) + '\',\'Activo\')" class="text-xs font-semibold text-green-700">Activar</button>'
+                : '<button onclick="estadoVendedor(\'' + escP(v.id) + '\',\'Bloqueado\')" class="text-xs font-semibold text-amber-600">Bloquear</button>') +
+              ' <button onclick="eliminarVendedor(\'' + escP(v.id) + '\')" class="text-xs font-semibold text-red-500">Eliminar</button>' +
             '</td></tr>';
         }).join('');
       } catch (err) {
@@ -412,59 +466,6 @@
       }
     }
 
-    async function cargarPedidos() {
-      try {
-        const data = await API.adminPedidos('Pendiente');
-        const pedidos = data.pedidos || [];
-        const grid = document.getElementById('grid-pedidos');
-        const vacio = document.getElementById('pedidos-vacio');
-
-        if (!pedidos.length) {
-          grid.innerHTML = '';
-          vacio.classList.remove('hidden');
-          return;
-        }
-        vacio.classList.add('hidden');
-        grid.innerHTML = pedidos.map(p => {
-          const nombre = p.negocio?.nombre_empresa || '—';
-          const qrId = p.qr_id || '';
-          return `
-            <div class="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col">
-              <div class="flex items-start justify-between mb-3">
-                <h3 class="font-bold text-sm">${nombre}</h3>
-                <span class="text-xs font-semibold ${p.tipo_material === 'Vinilo' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'} px-2 py-0.5 rounded">
-                  ${p.tipo_material} · ${p.tipo_material === 'Vinilo' ? '20 €' : '10 €'}
-                </span>
-              </div>
-              <p class="text-xs text-slate-500 mb-1"><strong>Contacto:</strong> ${p.nombre_contacto || '—'} · ${p.telefono_contacto || '—'}</p>
-              <p class="text-xs text-slate-600 bg-slate-50 rounded-lg p-2.5 mb-4 whitespace-pre-line">${p.direccion_envio_completa || '—'}</p>
-              <div class="mt-auto flex gap-2">
-                                <button type="button" data-qr="${qrId}" onclick="descargarQRPedido(this)" class="flex-1 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white py-2 rounded-lg" ${!qrId ? 'disabled' : ''}>
-                  Descargar QR
-                </button>
-                <button onclick="marcarEnviado('${p.id}')" class="flex-1 text-xs font-semibold bg-brand-50 text-brand-700 hover:bg-brand-100 py-2 rounded-lg">
-                  Marcar enviado
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('');
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    }
-
-    async function marcarEnviado(id) {
-      if (!confirm('¿Marcar como Enviado?')) return;
-      try {
-        await API.adminPedidoEstado(id, 'Enviado');
-        toast('Pedido marcado como enviado', 'success');
-        cargarPedidos();
-        cargarMetricas();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
-    }
     async function descargarQRPedido(btn) {
       const qrId = btn.getAttribute('data-qr');
       if (!qrId) return toast('Este pedido no tiene código QR', 'error');

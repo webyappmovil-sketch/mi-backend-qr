@@ -15,10 +15,11 @@ import crypto from 'crypto';
 import { Op, Transaction, fn, col } from 'sequelize';
 import { sequelize, ConfiguracionQR, Participacion } from '../models/index.js';
 import { inicioDiaMadrid, inicioDiaSiguienteMadrid, fechaCorta } from './planes.js';
+import { PAIS } from '../config/pais.js';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 export const NUM_CASILLAS = 6;
-export const MAX_ENLACES = 6;
+export const MAX_ENLACES = 5;
 export const COLORES = ['#7F77DD', '#1D9E75', '#D85A30', '#EF9F27', '#D4537E', '#378ADD', '#888780'];
 export const ICONOS = ['whatsapp', 'pdf', 'web', 'video', 'catalogo', 'mapa', 'telefono', 'email', 'otro'];
 const TEXTO_SIN_PREMIO = 'Sigue probando';
@@ -33,21 +34,22 @@ export class ErrorJuego extends Error {
 const reNombre = /^[\p{L}][\p{L}\s'.-]{1,59}$/u;
 
 export function normalizarMovil(raw) {
+  const pre = PAIS.prefijoTelefono;
   let d = String(raw || '').replace(/[\s\-().]/g, '');
   if (d.startsWith('+')) d = d.slice(1);
-  if (d.startsWith('0034')) d = d.slice(4);
-  if (/^34[67]\d{8}$/.test(d)) return d;
-  if (/^[67]\d{8}$/.test(d)) return '34' + d;
-  return null;
+  else if (d.startsWith('00' + pre)) d = d.slice(2);
+  if (d.startsWith(pre) && d.length === pre.length + 9) d = d.slice(pre.length);
+  return PAIS.regexMovil.test(d) ? pre + d : null;
 }
 
 /** Explica por qué un número no vale (para decírselo al cliente) */
 export function motivoMovilInvalido(raw) {
+  const pre = PAIS.prefijoTelefono;
   let d = String(raw || '').replace(/[\s\-().]/g, '');
   if (d.startsWith('+')) d = d.slice(1);
-  if (d.startsWith('0034')) d = d.slice(4);
-  if (d.startsWith('34') && d.length === 11) d = d.slice(2);
-  if (/^[89]\d{8}$/.test(d)) return 'Ese parece un teléfono fijo (empieza por 8 o 9). Escribe tu número de WhatsApp: es un móvil y empieza por 6 o 7.';
+  else if (d.startsWith('00' + pre)) d = d.slice(2);
+  if (d.startsWith(pre) && d.length === pre.length + 9) d = d.slice(pre.length);
+  if (PAIS.regexFijo.test(d)) return 'Ese parece un teléfono fijo (empieza por 8 o 9). Escribe tu número de WhatsApp: es un móvil y empieza por 6 o 7.';
   return 'Escribe tu número de WhatsApp: 9 dígitos que empiecen por 6 o 7 (sin el +34).';
 }
 
@@ -74,7 +76,7 @@ export function validarEnlaces(lista, max = MAX_ENLACES) {
   if (!Array.isArray(lista)) return { error: 'Los enlaces deben ser una lista' };
   // Las filas totalmente vacías se ignoran: los enlaces son opcionales
   const llenas = lista.filter(e => String(e?.etiqueta ?? '').trim() || String(e?.url ?? '').trim());
-  if (llenas.length > max) return { error: `Máximo ${max} enlaces` };
+  if (llenas.length > max) return { error: max === 0 ? 'Tu plan no incluye enlaces' : `Tu plan permite como máximo ${max} ${max === 1 ? 'enlace' : 'enlaces'}` };
   const out = [];
   for (const e of llenas) {
     const etiqueta = limpiarTexto(e?.etiqueta, 40);
@@ -101,10 +103,10 @@ export function validarDatosTexto(d) {
   return { datos: { titulo, items: out, nota: limpiarTexto(d?.nota, 160) } };
 }
 
-export function validarDatosEnlaces(d) {
+export function validarDatosEnlaces(d, max = MAX_ENLACES) {
   const titulo = limpiarTexto(d?.titulo, 60);
   if (!titulo) return { error: 'Escribe un título' };
-  const r = validarEnlaces(d?.enlaces, 12);
+  const r = validarEnlaces(d?.enlaces, max);
   if (r.error) return r;
   if (r.enlaces.length < 1) return { error: 'Añade al menos un enlace' };
   return { datos: { titulo, enlaces: r.enlaces } };
@@ -127,7 +129,7 @@ export function datosRuletaPorDefecto() {
   };
 }
 
-export function validarDatosRuleta(d) {
+export function validarDatosRuleta(d, { maxEnlaces = MAX_ENLACES } = {}) {
   const titulo = limpiarTexto(d?.titulo, 80) || datosRuletaPorDefecto().titulo;
   if (!Array.isArray(d?.premios) || d.premios.length !== NUM_CASILLAS) {
     return { error: `La ruleta necesita exactamente ${NUM_CASILLAS} casillas` };
@@ -161,7 +163,7 @@ export function validarDatosRuleta(d) {
   const periodo_dias = [7, 30].includes(Number(d?.periodo_dias)) ? Number(d.periodo_dias) : 7;
   // 'dia' = el premio vale hasta las 23:59 del día en que se gana · 'hora' = hay que canjearlo en la siguiente hora
   const validez = d?.validez === 'hora' ? 'hora' : 'dia';
-  const r = validarEnlaces(d?.enlaces || [], MAX_ENLACES);
+  const r = validarEnlaces(d?.enlaces || [], maxEnlaces);
   if (r.error) return r;
   return { datos: { titulo, premios, periodo_dias, validez, enlaces: r.enlaces } };
 }

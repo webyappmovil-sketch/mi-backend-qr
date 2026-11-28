@@ -9,7 +9,10 @@ import { Router } from 'express';
 import { Op } from 'sequelize';
 import { requireAuth, requireNegocio } from '../../middleware/auth.js';
 import { Negocio, ConfiguracionQR, ClienteCapturado, Escaneo, Participacion } from '../../models/index.js';
-import { reglasPlan, tipoPermitido, estadoPrueba, TIPOS_QR, DIAS_PRUEBA, inicioDiaMadrid, TZ } from '../../services/planes.js';
+import { reglasPlan, tipoPermitido, estadoPago, TIPOS_QR, PLANES, inicioDiaMadrid, TZ } from '../../services/planes.js';
+import { PAIS } from '../../config/pais.js';
+import { notificarAdmin } from '../../services/notificaciones.js';
+import { SolicitudPago } from '../../models/index.js';
 import {
   validarUrlDestino, validarDatosRuleta, validarDatosEnlaces, validarDatosTexto,
   datosRuletaPorDefecto, estadoPremio
@@ -107,7 +110,7 @@ router.put('/config-qr', async (req, res) => {
     if (!qr) {
       qr = await ConfiguracionQR.create({
         negocio_id: req.user.id,
-        tipo: negocio.plan_actual === 'Starter' ? 'Estatico' : 'Dinamico',
+        tipo: 'Dinamico',
         mensaje_opciones_encoded: mensajeEncoded,
         mapeo_respuestas: mapeo_respuestas || {},
         nombre_interno: nombre_interno || 'QR Principal'
@@ -218,8 +221,8 @@ router.get('/metricas', async (req, res) => {
     const ymdM = ahoraM.toLocaleDateString('sv-SE', { timeZone: TZ });
     const inicioMes = inicioDiaMadrid(new Date(`${ymdM.slice(0, 8)}01T12:00:00Z`));
     const [escaneosHoy, escaneosMes] = await Promise.all([
-      Escaneo.count({ where: { negocio_id: negocioId, scanned_at: { [Op.gte]: inicioHoy } } }),
-      Escaneo.count({ where: { negocio_id: negocioId, scanned_at: { [Op.gte]: inicioMes } } })
+      Escaneo.count({ where: { negocio_id: negocioId, cuenta_negocio: true, scanned_at: { [Op.gte]: inicioHoy } } }),
+      Escaneo.count({ where: { negocio_id: negocioId, cuenta_negocio: true, scanned_at: { [Op.gte]: inicioMes } } })
     ]);
 
     // Escaneos de toda la vida: suma de los contadores de TODOS los QR del negocio
@@ -243,6 +246,7 @@ router.get('/metricas', async (req, res) => {
     const escaneos = await Escaneo.findAll({
       where: {
         negocio_id: negocioId,
+        cuenta_negocio: true,
         scanned_at: { [Op.gte]: desde }
       },
       attributes: ['scanned_at'],
@@ -309,22 +313,18 @@ router.get('/metricas', async (req, res) => {
 
 function infoPlan(negocio, usados) {
   const reglas = reglasPlan(negocio.plan_actual);
-  const prueba = estadoPrueba(negocio);
+  const pago = estadoPago(negocio);
   return {
     plan: negocio.plan_actual,
     nombre_plan: reglas.nombre,
     max_qr: reglas.maxQR,
     qr_usados: usados,
     tipos_permitidos: reglas.tipos,
+    max_enlaces_ruleta: reglas.maxEnlacesRuleta,
+    max_enlaces_pagina: reglas.maxEnlacesPagina,
     ruleta: reglas.ruleta,
     metricas_completas: reglas.metricas,
-    prueba: {
-      estado: prueba.estado,
-      dias_restantes: prueba.diasRestantes,
-      fin: prueba.fin || null,
-      cortesia_hasta: prueba.cortesiaHasta || null,
-      dias_totales: DIAS_PRUEBA
-    }
+    pago: { estado: pago.estado, vence: pago.vence, dias_restantes: pago.diasRestantes }
   };
 }
 
@@ -342,7 +342,7 @@ function qrPublico(q) {
 }
 
 /** Lo que cada tipo necesita guardar. Devuelve { campos } o { error } */
-function camposSegunTipo(tipo, body) {
+function camposSegunTipo(tipo, body, reglas) {
   if (tipo === 'WhatsApp') {
     const mensaje = String(body.mensaje || '').trim().slice(0, 1000);
     return { campos: { mensaje_opciones_encoded: encodeURIComponent(mensaje), url_destino: null, datos: null } };
@@ -353,7 +353,7 @@ function camposSegunTipo(tipo, body) {
     return { campos: { mensaje_opciones_encoded: '', url_destino: url, datos: null } };
   }
   if (tipo === 'Enlaces') {
-    const r = validarDatosEnlaces(body.datos);
+    const r = validarDatosEnlaces(body.datos, reglas.maxEnlacesPagina);
     return r.error ? r : { campos: { mensaje_opciones_encoded: '', url_destino: null, datos: r.datos } };
   }
   if (tipo === 'Texto') {
@@ -361,17 +361,18 @@ function camposSegunTipo(tipo, body) {
     return r.error ? r : { campos: { mensaje_opciones_encoded: '', url_destino: null, datos: r.datos } };
   }
   if (tipo === 'Ruleta') {
-    const r = validarDatosRuleta(body.datos || datosRuletaPorDefecto());
+    const r = validarDatosRuleta(body.datos || datosRuletaPorDefecto(), { maxEnlaces: reglas.maxEnlacesRuleta });
     return r.error ? r : { campos: { mensaje_opciones_encoded: '', url_destino: null, datos: r.datos } };
   }
   return { error: 'Tipo de QR no válido' };
 }
 
-async function bloquearSiPruebaTerminada(req, res, next) {
+/** Mientras no se pague se puede preparar todo; con el pago vencido o la cuenta suspendida, no */
+async function bloquearSiNoPuedeEditar(req, res, next) {
   const negocio = await Negocio.findByPk(req.user.id);
-  if (estadoPrueba(negocio).pausado) {
-    return res.status(403).json({ error: 'Tu prueba gratuita terminó. Mejora tu plan para volver a editar tus QR.' });
-  }
+  const { estado } = estadoPago(negocio);
+  if (estado === 'vencido') return res.status(403).json({ error: 'Tu plan ha vencido. Realiza el pago para volver a editar tus QR.' });
+  if (estado === 'suspendido') return res.status(403).json({ error: 'Tu cuenta está suspendida. Contacta con el administrador.' });
   req.negocio = negocio;
   next();
 }
@@ -384,37 +385,40 @@ router.get('/qrs', async (req, res) => {
       where: { negocio_id: req.user.id, activo: true },
       order: [['created_at', 'ASC']]
     });
-    res.json({ qrs: qrs.map(qrPublico), plan: infoPlan(negocio, qrs.length), estado: negocio.estado_suscripcion, telefono_whatsapp: negocio.telefono_whatsapp });
+    // Dirección que se escribe dentro de los QR. Para fijar el dominio definitivo basta con la variable
+    // QR_BASE_URL en Render (p. ej. https://qr.tudominio.es). Si no existe, se usa el dominio desde el que se abre el panel.
+    const baseUrl = String(process.env.QR_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+    res.json({ qrs: qrs.map(qrPublico), plan: infoPlan(negocio, qrs.length), estado: negocio.estado_suscripcion, telefono_whatsapp: negocio.telefono_whatsapp, base_url: baseUrl });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
 /** POST /api/negocio/qrs → crear QR (respeta tipo y límite del plan) */
-router.post('/qrs', bloquearSiPruebaTerminada, async (req, res) => {
+router.post('/qrs', bloquearSiNoPuedeEditar, async (req, res) => {
   try {
     const negocio = req.negocio;
     const tipo = String(req.body.tipo_destino || '');
     if (!TIPOS_QR.includes(tipo)) return res.status(400).json({ error: 'Tipo de QR no válido' });
 
     if (!tipoPermitido(negocio.plan_actual, tipo)) {
-      return res.status(403).json({ error: 'Este tipo de QR está disponible desde el plan Pro.', codigo: 'plan' });
+      return res.status(403).json({ error: `Este tipo de QR está disponible desde el plan ${PAIS.planes.Pro.nombre}.`, codigo: 'plan' });
     }
     const reglas = reglasPlan(negocio.plan_actual);
     const usados = await ConfiguracionQR.count({ where: { negocio_id: negocio.id, activo: true } });
     if (usados >= reglas.maxQR) {
       return res.status(403).json({
-        error: `Has llegado al límite de tu plan (${reglas.maxQR} ${reglas.maxQR === 1 ? 'QR' : 'QR'}). Mejora tu plan para crear más.`,
+        error: `Has llegado al límite de tu plan (${reglas.maxQR} QR). Cambia a un plan superior para crear más.`,
         codigo: 'limite'
       });
     }
 
-    const r = camposSegunTipo(tipo, req.body);
+    const r = camposSegunTipo(tipo, req.body, reglas);
     if (r.error) return res.status(400).json({ error: r.error });
 
     const qr = await ConfiguracionQR.create({
       negocio_id: negocio.id,
-      tipo: negocio.plan_actual === 'Starter' ? 'Estatico' : 'Dinamico',
+      tipo: 'Dinamico',
       tipo_destino: tipo,
       nombre_interno: String(req.body.nombre || '').trim().slice(0, 100) || `QR ${usados + 1}`,
       mapeo_respuestas: {},
@@ -428,12 +432,12 @@ router.post('/qrs', bloquearSiPruebaTerminada, async (req, res) => {
 });
 
 /** PUT /api/negocio/qrs/:id → editar (el tipo no cambia) */
-router.put('/qrs/:id', bloquearSiPruebaTerminada, async (req, res) => {
+router.put('/qrs/:id', bloquearSiNoPuedeEditar, async (req, res) => {
   try {
     const qr = await ConfiguracionQR.findOne({ where: { id: req.params.id, negocio_id: req.user.id, activo: true } });
     if (!qr) return res.status(404).json({ error: 'QR no encontrado' });
 
-    const r = camposSegunTipo(qr.tipo_destino, req.body);
+    const r = camposSegunTipo(qr.tipo_destino, req.body, reglasPlan(req.negocio.plan_actual));
     if (r.error) return res.status(400).json({ error: r.error });
 
     if (qr.tipo_destino === 'WhatsApp' && req.body.telefono_whatsapp) {
@@ -453,7 +457,7 @@ router.put('/qrs/:id', bloquearSiPruebaTerminada, async (req, res) => {
 });
 
 /** DELETE /api/negocio/qrs/:id → desactiva (no borra datos ni participantes) */
-router.delete('/qrs/:id', bloquearSiPruebaTerminada, async (req, res) => {
+router.delete('/qrs/:id', bloquearSiNoPuedeEditar, async (req, res) => {
   try {
     const qr = await ConfiguracionQR.findOne({ where: { id: req.params.id, negocio_id: req.user.id, activo: true } });
     if (!qr) return res.status(404).json({ error: 'QR no encontrado' });
@@ -498,6 +502,68 @@ router.put('/participaciones/:id/canjear', async (req, res) => {
     res.json({ ok: true });
   } catch (error) {
     res.status(500).json({ error: 'No se pudo canjear' });
+  }
+});
+
+/* ═════════ Pago del plan (enlaces de Revolut + "Ya he pagado") ═════════ */
+
+const referenciaDe = negocio => 'REF-' + String(negocio.id).replace(/-/g, '').slice(0, 6).toUpperCase();
+
+/** GET /api/negocio/pago → todo lo que necesita la pantalla de pago */
+router.get('/pago', async (req, res) => {
+  try {
+    const negocio = await Negocio.findByPk(req.user.id);
+    const pago = estadoPago(negocio);
+    const pendiente = await SolicitudPago.findOne({ where: { negocio_id: negocio.id, estado: 'Pendiente' }, order: [['created_at', 'DESC']] });
+    const ultimaRechazada = pendiente ? null : await SolicitudPago.findOne({ where: { negocio_id: negocio.id, estado: 'Rechazada' }, order: [['resuelta_en', 'DESC']] });
+    res.json({
+      plan: negocio.plan_actual,
+      nombre_plan: reglasPlan(negocio.plan_actual).nombre,
+      estado_pago: { estado: pago.estado, vence: pago.vence, dias_restantes: pago.diasRestantes },
+      referencia: referenciaDe(negocio),
+      nota: PAIS.notaPrecios,
+      planes: Object.entries(PAIS.planes).map(([id, p]) => ({
+        id, nombre: p.nombre, precio_centimos: p.precio_centimos, link: p.link,
+        max_qr: PLANES[id].maxQR, max_enlaces_ruleta: PLANES[id].maxEnlacesRuleta
+      })),
+      solicitud_pendiente: pendiente ? { id: pendiente.id, plan: pendiente.plan, creada: pendiente.created_at } : null,
+      ultima_rechazada: ultimaRechazada && ultimaRechazada.motivo_rechazo ? { motivo: ultimaRechazada.motivo_rechazo, plan: ultimaRechazada.plan } : null
+    });
+  } catch (error) {
+    console.error('[Pago info]', error);
+    res.status(500).json({ error: 'No se pudo cargar la información de pago' });
+  }
+});
+
+/** POST /api/negocio/pago/solicitud → "Ya he pagado": el administrador lo confirma */
+router.post('/pago/solicitud', async (req, res) => {
+  try {
+    const negocio = await Negocio.findByPk(req.user.id);
+    if (negocio.estado_suscripcion === 'Suspendido') return res.status(403).json({ error: 'Tu cuenta está suspendida. Contacta con el administrador.' });
+
+    const plan = String(req.body.plan || '');
+    if (!PAIS.planes[plan]) return res.status(400).json({ error: 'Elige un plan válido' });
+    const nombre = String(req.body.pagador_nombre || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 160);
+    if (nombre.length < 2) return res.status(400).json({ error: 'Escribe el nombre con el que has hecho el pago' });
+    const comentario = String(req.body.comentario || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 300) || null;
+
+    const existente = await SolicitudPago.findOne({ where: { negocio_id: negocio.id, estado: 'Pendiente' } });
+    if (existente) return res.status(409).json({ error: 'Ya tienes un pago pendiente de confirmar. Te activaremos el plan en cuanto lo revisemos.' });
+
+    const sol = await SolicitudPago.create({
+      negocio_id: negocio.id, plan, importe_centimos: PAIS.planes[plan].precio_centimos,
+      pagador_nombre: nombre, comentario
+    });
+    // Aviso al administrador si hay WhatsApp/email configurado (si no, aparece igualmente en su panel)
+    notificarAdmin({
+      asunto: `Pago por confirmar: ${negocio.nombre_empresa}`,
+      texto: [`🔔 PAGO POR CONFIRMAR`, `Negocio: ${negocio.nombre_empresa}`, `Referencia: ${referenciaDe(negocio)}`,
+        `Plan: ${PAIS.planes[plan].nombre} · ${(sol.importe_centimos / 100).toFixed(2).replace('.', ',')} €`, `Pagó como: ${nombre}`].join('\n')
+    }).catch(() => {});
+    res.status(201).json({ ok: true, id: sol.id });
+  } catch (error) {
+    console.error('[Pago solicitud]', error);
+    res.status(500).json({ error: 'No se pudo registrar el pago' });
   }
 });
 

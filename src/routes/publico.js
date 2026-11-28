@@ -6,6 +6,7 @@
  */
 import { Router } from 'express';
 import { cargarQR, MENSAJES_BLOQUEO } from '../services/qrAcceso.js';
+import { registrarEscaneo } from '../services/escaneos.js';
 import { vistaPublicaRuleta, jugar, registrarAviso, textoConsentimiento, ErrorJuego } from '../services/ruleta.js';
 
 const router = Router();
@@ -28,6 +29,8 @@ function limitar(max, ventanaMs) {
   };
 }
 const limitarEscritura = limitar(Number(process.env.PUBLICO_MAX_POR_MINUTO) || 15, 60_000);
+// Las visitas son muchas más (un hotel entero comparte IP): límite mucho más alto
+const limitarVisita = limitar(Number(process.env.PUBLICO_MAX_VISITAS_POR_MINUTO) || 300, 60_000);
 
 router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
@@ -57,6 +60,19 @@ router.get('/qr/:id', async (req, res) => {
     console.error('[Público] GET qr:', error);
     res.status(500).json({ error: 'No se pudo cargar. Inténtalo de nuevo.' });
   }
+});
+
+/** La página se ha abierto de verdad en un navegador (los robots y vistas previas no ejecutan esto) */
+router.post('/qr/:id/visita', limitarVisita, async (req, res) => {
+  try {
+    const r = await cargarQR(req.params.id);
+    if (!r.error && !r.bloqueo && ['Ruleta', 'Enlaces', 'Texto'].includes(r.qr.tipo_destino)) {
+      await registrarEscaneo({ req, qr: r.qr, negocio: r.negocio });
+    }
+  } catch (error) {
+    console.error('[Público] visita:', error.message);
+  }
+  res.sendStatus(204);
 });
 
 async function cargarRuleta(req, res) {

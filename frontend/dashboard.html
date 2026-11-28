@@ -36,19 +36,13 @@
     </div>
   </header>
 
-  <!-- Banner Pendiente Impresión -->
+  <!-- Aviso de pago: pendiente, por vencer o vencido (lo rellena qrs.js) -->
   <div id="banner-pendiente" class="hidden bg-amber-50 border-b border-amber-200">
     <div class="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-      <p class="text-sm text-amber-900">
-        <strong>Tu QR aún no está activo.</strong> Paga la impresión física para desbloquearlo.
-      </p>
-      <button onclick="abrirModalImpresion()" class="text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg transition whitespace-nowrap">
-        Activar con impresión →
-      </button>
+      <p class="text-sm text-amber-900"><strong>Tu QR aún no está activo.</strong> Elige tu plan y paga para activarlo.</p>
+      <button onclick="abrirPago()" class="text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg transition whitespace-nowrap">Elegir plan y pagar →</button>
     </div>
   </div>
-
-  <div id="banner-prueba" class="hidden"></div>
 
   <main class="max-w-6xl mx-auto px-4 py-6">
     <div class="flex gap-2 mb-6 overflow-x-auto pb-1">
@@ -121,87 +115,16 @@
     </section>
   </main>
 
-  <!-- Modal impresión -->
-  <div id="modal-impresion" class="fixed inset-0 bg-black/40 z-50 hidden items-center justify-center p-4">
-    <div class="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl relative">
-      <button onclick="cerrarModalImpresion()" class="absolute top-4 right-4 text-slate-400 text-xl">&times;</button>
-      <h2 id="modal-titulo" class="text-xl font-bold mb-1">Activa tu cuenta</h2>
-            <p id="modal-sub" class="text-sm text-slate-500 mb-3">Elige impresión física o un plan mensual. Al pagar, tu QR se activa al instante.</p>
-      <details class="mb-4 text-sm">
-        <summary class="cursor-pointer font-semibold text-brand-700">Comparar planes</summary>
-        <div class="overflow-x-auto mt-2 border border-slate-200 rounded-xl">
-          <table class="w-full text-xs text-left">
-            <thead class="bg-slate-50 text-slate-600"><tr><th class="px-2 py-2"></th><th class="px-2 py-2">Gratuito</th><th class="px-2 py-2">Pro</th><th class="px-2 py-2">Business</th></tr></thead>
-            <tbody class="divide-y divide-slate-100 text-slate-700">
-              <tr><td class="px-2 py-2 font-medium">QR</td><td class="px-2 py-2">1</td><td class="px-2 py-2">5</td><td class="px-2 py-2">50</td></tr>
-              <tr><td class="px-2 py-2 font-medium">Tipos de QR</td><td class="px-2 py-2">Solo enlace directo</td><td class="px-2 py-2">Todos</td><td class="px-2 py-2">Todos</td></tr>
-              <tr><td class="px-2 py-2 font-medium">Ruleta y captación</td><td class="px-2 py-2">No</td><td class="px-2 py-2">Sí</td><td class="px-2 py-2">Sí</td></tr>
-              <tr><td class="px-2 py-2 font-medium">Métricas y alertas</td><td class="px-2 py-2">Solo contador</td><td class="px-2 py-2">Sí</td><td class="px-2 py-2">Sí</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </details>
-
-      <div class="space-y-3 mb-5">
-        <label class="flex items-center gap-3 p-4 border-2 border-slate-200 rounded-xl cursor-pointer hover:border-brand-500 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50">
-          <input type="radio" name="material" value="Papel" checked class="accent-brand-600" onchange="alElegirPlan()">
-          <div class="flex-1">
-            <p class="font-semibold">Papel</p>
-            <p class="text-xs text-slate-500">QR impreso en papel adhesivo</p>
-          </div>
-          <span class="font-bold text-brand-700">10 €</span>
-        </label>
-        <label class="flex items-center gap-3 p-4 border-2 border-slate-200 rounded-xl cursor-pointer hover:border-brand-500 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50">
-          <input type="radio" name="material" value="Vinilo" class="accent-brand-600" onchange="alElegirPlan()">
-          <div class="flex-1">
-            <p class="font-semibold">Vinilo</p>
-            <p class="text-xs text-slate-500">Resistente, ideal para exterior</p>
-          </div>
-          <span class="font-bold text-brand-700">20 €</span>
-        </label>
-        <label class="flex items-center gap-3 p-4 border-2 border-slate-200 rounded-xl cursor-pointer hover:border-brand-500 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50">
-          <input type="radio" name="material" value="Pro" class="accent-brand-600" onchange="alElegirPlan()">
-          <div class="flex-1">
-            <p class="font-semibold">Plan Pro</p>
-            <p class="text-xs text-slate-500">Hasta 5 QR dinámicos. Se cobra cada mes.</p>
-          </div>
-          <span class="font-bold text-brand-700">19,99 €</span>
-        </label>
-        <label class="flex items-center gap-3 p-4 border-2 border-slate-200 rounded-xl cursor-pointer hover:border-brand-500 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50">
-          <input type="radio" name="material" value="Business" class="accent-brand-600" onchange="alElegirPlan()">
-          <div class="flex-1">
-            <p class="font-semibold">Plan Business</p>
-            <p class="text-xs text-slate-500">Hasta 50 QR dinámicos. Se cobra cada mes.</p>
-          </div>
-          <span class="font-bold text-brand-700">29,99 €</span>
-        </label>
-      </div>
-
-      <div id="bloque-envio" class="space-y-3 mb-5">
-        <div>
-          <label class="block text-sm font-medium mb-1">Dirección de envío completa</label>
-          <textarea id="dir-envio" rows="2" required class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="Calle, número, piso, CP, Ciudad"></textarea>
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-sm font-medium mb-1">Nombre contacto</label>
-            <input type="text" id="nombre-contacto" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-          </div>
-          <div>
-            <label class="block text-sm font-medium mb-1">Teléfono</label>
-            <input type="text" id="tel-contacto" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-          </div>
-        </div>
-      </div>
-
-      <button onclick="pagarImpresion()" id="btn-pagar" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 rounded-xl transition">
-        Pagar e activar QR
-      </button>
-      <p class="text-xs text-slate-400 text-center mt-3">Pago seguro con Stripe · Modo Test</p>
+  <!-- Modal de pago: enlaces de Revolut + "Ya he pagado" -->
+  <div id="modal-pago" class="fixed inset-0 bg-black/40 z-50 hidden items-start sm:items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl w-full max-w-lg p-6 shadow-xl relative my-4">
+      <button onclick="cerrarPago()" class="absolute top-4 right-5 text-slate-400 text-2xl" aria-label="Cerrar">&times;</button>
+      <h2 id="pago-titulo" class="text-xl font-bold mb-1">Elige tu plan</h2>
+      <p id="pago-sub" class="text-sm text-slate-500 mb-4"></p>
+      <div id="pago-contenido"><p class="text-slate-400 text-center py-8">Cargando…</p></div>
     </div>
   </div>
-
-  <script src="js/app.js"></script>
+<script src="js/app.js"></script>
   <script src="js/qrs.js"></script>
   <script>
        let user = Auth.requireAuth('negocio');
@@ -215,22 +138,25 @@
 
     // UI inicial
     document.getElementById('nombre-negocio').textContent = user.nombre || user.email;
-    document.getElementById('badge-plan').textContent = ({ Starter: 'Gratuito' })[user.plan] || user.plan || 'Gratuito';
+    document.getElementById('badge-plan').textContent = ({ Starter: 'Básico', Pro: 'Comercial', Business: 'Premium' })[user.plan] || user.plan || 'Básico';
     actualizarBadgeEstado(user.estado);
 
-    function actualizarBadgeEstado(estado) {
+    // estado: Activo | Pendiente_Impresion (= pendiente de pago) | Suspendido · estadoPago: activo | pendiente | vencido | suspendido
+    function actualizarBadgeEstado(estado, estadoPago) {
       const el = document.getElementById('badge-estado');
       const banner = document.getElementById('banner-pendiente');
       const map = {
         Activo: ['Activo', 'bg-green-100 text-green-800'],
+        Vencido: ['Vencido', 'bg-red-100 text-red-800'],
         Suspendido: ['Suspendido', 'bg-red-100 text-red-800'],
-        Pendiente_Impresion: ['Pendiente impresión', 'bg-amber-100 text-amber-800']
+        Pendiente_Impresion: ['Pendiente de pago', 'bg-amber-100 text-amber-800']
       };
-      const [label, cls] = map[estado] || ['—', 'bg-slate-100 text-slate-600'];
+      const clave = estadoPago === 'vencido' ? 'Vencido' : estado;
+      const [label, cls] = map[clave] || ['—', 'bg-slate-100 text-slate-600'];
       el.textContent = label;
       el.className = 'text-xs font-semibold px-2.5 py-1 rounded-full ' + cls;
-      if (estado === 'Pendiente_Impresion') banner.classList.remove('hidden');
-      else banner.classList.add('hidden');
+      // Antes de cargar los datos del plan, mostramos el aviso solo si está pendiente (qrs.js lo detalla después)
+      if (estadoPago === undefined) banner.classList.toggle('hidden', estado !== 'Pendiente_Impresion');
     }
 
     function cambiarTab(id) {
@@ -243,83 +169,85 @@
       if (id === 'metricas') cargarMetricas();
     }
 
-    // Mejorar plan: abre el modal con Pro preseleccionado
+    /* ───────── Pago del plan (Revolut + "Ya he pagado") ───────── */
+    let pagoInfo = null, planPago = null;
+    const escPago = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const eurosPago = c => (c / 100).toLocaleString('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €';
+    const fechaPago = iso => new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'long' });
+
+    async function abrirPago(preferido) {
+      const m = document.getElementById('modal-pago');
+      m.classList.remove('hidden'); m.classList.add('flex');
+      document.getElementById('pago-contenido').innerHTML = '<p class="text-slate-400 text-center py-8">Cargando…</p>';
+      try { pagoInfo = await API.request('/api/negocio/pago'); }
+      catch (e) { toast(e.message, 'error'); return cerrarPago(); }
+      planPago = preferido || pagoInfo.plan;
+      renderPago();
+    }
+    // Desde los avisos de "tu plan no permite esto": propone el plan superior
     function abrirMejora() {
-      abrirModalImpresion();
-      const radio = document.querySelector('input[name="material"][value="Pro"]');
-      if (radio) { radio.checked = true; alElegirPlan(); }
+      const actual = (Auth.getUser() || user).plan;
+      abrirPago(actual === 'Starter' ? 'Pro' : actual === 'Pro' ? 'Business' : actual);
     }
+    function cerrarPago() {
+      const m = document.getElementById('modal-pago');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    function elegirPlanPago(id) { planPago = id; renderPago(); }
 
-    // Modal impresión
-        function abrirModalImpresion() {
-      const activo = (Auth.getUser()?.estado || user.estado) === 'Activo';
-      document.getElementById('modal-titulo').textContent = activo ? 'Mejora tu plan' : 'Activa tu cuenta';
-      document.getElementById('modal-sub').textContent = activo
-        ? 'Elige un plan mensual para desbloquear la ruleta y más QR. También puedes pedir la impresión de tu QR.'
-        : 'Elige impresión física o un plan mensual. Al pagar, tu QR se activa al instante.';
-      document.getElementById('modal-impresion').classList.remove('hidden');
-      document.getElementById('modal-impresion').classList.add('flex');
-      if (user.plan === 'Pro' || user.plan === 'Business') {
-        const radio = document.querySelector('input[name="material"][value="' + user.plan + '"]');
-        if (radio) radio.checked = true;
+    function renderPago() {
+      const I = pagoInfo, e = I.estado_pago.estado, activo = e === 'activo';
+      document.getElementById('pago-titulo').textContent = activo ? 'Tu plan y tus pagos' : (e === 'vencido' ? 'Renueva tu plan' : 'Elige tu plan y activa tu QR');
+      document.getElementById('pago-sub').textContent = activo && I.estado_pago.vence ? `Plan ${I.nombre_plan} activo hasta el ${fechaPago(I.estado_pago.vence)}.` : (e === 'vencido' ? 'Tu plan venció y tus QR están bloqueados hasta que renueves.' : 'Pagas por meses, sin permanencia.');
+      const plan = I.planes.find(p => p.id === planPago) || I.planes[0];
+      const cards = I.planes.map(p => `
+        <label class="flex items-center gap-3 p-3 border-2 rounded-xl cursor-pointer ${p.id === plan.id ? 'border-green-500 bg-green-50' : 'border-slate-200 hover:border-green-300'}">
+          <input type="radio" name="plan-pago" value="${escPago(p.id)}" ${p.id === plan.id ? 'checked' : ''} onchange="elegirPlanPago('${escPago(p.id)}')" class="accent-green-600">
+          <div class="flex-1">
+            <p class="font-semibold">${escPago(p.nombre)}${p.id === I.plan && activo ? ' <span class="text-xs font-normal text-green-700">(tu plan)</span>' : ''}</p>
+            <p class="text-xs text-slate-500">${p.max_qr} ${p.max_qr === 1 ? 'QR' : 'QR'} · ${p.max_enlaces_ruleta} ${p.max_enlaces_ruleta === 1 ? 'enlace' : 'enlaces'} tras la ruleta</p>
+          </div>
+          <span class="font-bold text-green-700">${eurosPago(p.precio_centimos)}<span class="text-xs font-normal text-slate-500">/mes</span></span>
+        </label>`).join('');
+
+      let accion;
+      if (I.solicitud_pendiente) {
+        const sp = I.planes.find(p => p.id === I.solicitud_pendiente.plan);
+        accion = `<div class="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
+          <p class="font-semibold">Pago pendiente de confirmar</p>
+          <p class="mt-1">Hemos recibido tu aviso del plan <strong>${escPago(sp ? sp.nombre : '')}</strong>. En cuanto comprobemos el pago activaremos tu plan. Puedes cerrar esta ventana.</p></div>`;
+      } else {
+        accion = `
+          ${I.ultima_rechazada ? `<div class="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-800 mb-3"><strong>No hemos podido confirmar tu último pago:</strong> ${escPago(I.ultima_rechazada.motivo)}</div>` : ''}
+          <ol class="text-sm text-slate-600 space-y-1 mb-3 list-decimal pl-5">
+            <li>Pulsa <strong>Pagar con Revolut</strong> y paga el plan <strong>${escPago(plan.nombre)}</strong> (${eurosPago(plan.precio_centimos)}).</li>
+            <li>Vuelve aquí e indica con qué nombre has pagado.</li>
+            <li>Pulsa <strong>Ya he pagado</strong>. Activaremos tu plan en cuanto veamos el pago.</li>
+          </ol>
+          <a href="${escPago(plan.link)}" target="_blank" rel="noopener noreferrer" class="block text-center w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-3 rounded-xl mb-3">Pagar con Revolut · ${eurosPago(plan.precio_centimos)}</a>
+          <p class="text-xs text-slate-500 mb-3">Tu referencia: <strong class="font-mono">${escPago(I.referencia)}</strong> (anótala en el concepto si el pago te deja escribirlo).</p>
+          <input id="pago-nombre" maxlength="160" placeholder="Nombre con el que has pagado" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm mb-2">
+          <input id="pago-comentario" maxlength="300" placeholder="Comentario (opcional): hora del pago, últimos 4 dígitos…" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm mb-2">
+          <p id="pago-error" class="text-sm text-red-600 min-h-[1.25rem]" role="alert"></p>
+          <button id="btn-ya-pague" onclick="enviarYaPague()" class="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-3 rounded-xl">Ya he pagado</button>`;
       }
-      alElegirPlan();
+      document.getElementById('pago-contenido').innerHTML = `
+        <div class="space-y-2 mb-4">${cards}</div>
+        <p class="text-xs text-slate-500 mb-4">${escPago(I.nota)}</p>
+        ${accion}`;
     }
-        function cerrarModalImpresion() {
-      document.getElementById('modal-impresion').classList.add('hidden');
-      document.getElementById('modal-impresion').classList.remove('flex');
-    }
-    function alElegirPlan() {
-      const valor = document.querySelector('input[name="material"]:checked')?.value || 'Papel';
-      const mensual = valor === 'Pro' || valor === 'Business';
-      document.getElementById('bloque-envio').classList.toggle('hidden', mensual);
-      document.getElementById('btn-pagar').textContent = mensual ? 'Pagar suscripción' : 'Pagar e activar QR';
-    }
-    async function pagarImpresion() {
-      const material = document.querySelector('input[name="material"]:checked')?.value || 'Papel';
-            if (material === 'Pro' || material === 'Business') {
-        const btnPlan = document.getElementById('btn-pagar');
-        btnPlan.disabled = true;
-        btnPlan.textContent = 'Redirigiendo a Stripe…';
-        try {
-          const dataPlan = await API.crearSesionSuscripcion(user.id, material);
-          if (dataPlan.url) window.location.href = dataPlan.url;
-          else throw new Error('No se recibió URL de Stripe');
-        } catch (err) {
-          toast(err.message, 'error');
-          btnPlan.disabled = false;
-          btnPlan.textContent = 'Pagar suscripción';
-        }
-        return;
-      }
-      const direccion = document.getElementById('dir-envio').value.trim();
-      if (direccion.length < 10) return toast('Introduce una dirección completa', 'error');
 
-      const btn = document.getElementById('btn-pagar');
-      btn.disabled = true;
-      btn.textContent = 'Redirigiendo a Stripe…';
-
+    async function enviarYaPague() {
+      const err = document.getElementById('pago-error'), btn = document.getElementById('btn-ya-pague');
+      const nombre = document.getElementById('pago-nombre').value.trim();
+      if (nombre.length < 2) { err.textContent = 'Escribe el nombre con el que has hecho el pago.'; return; }
+      btn.disabled = true; err.textContent = '';
       try {
-        const data = await API.crearSesionImpresion({
-          negocio_id: user.id,
-          tipo_material: material,
-          direccion_envio: direccion,
-          nombre_contacto: document.getElementById('nombre-contacto').value.trim(),
-          telefono_contacto: document.getElementById('tel-contacto').value.trim(),
-          qr_id: qrId
-        });
-        if (data.url) {
-          window.location.href = data.url;
-        } else {
-          toast('No se recibió URL de Stripe', 'error');
-          btn.disabled = false;
-          btn.textContent = 'Pagar e activar QR';
-        }
-      } catch (err) {
-        toast(err.message + ' (¿STRIPE_SECRET_KEY configurada?)', 'error');
-        btn.disabled = false;
-        btn.textContent = 'Pagar e activar QR';
-      }
+        await API.request('/api/negocio/pago/solicitud', { method: 'POST', body: JSON.stringify({ plan: planPago, pagador_nombre: nombre, comentario: document.getElementById('pago-comentario').value.trim() }) });
+        toast('Pago enviado. Lo confirmaremos en breve.', 'success');
+        pagoInfo = await API.request('/api/negocio/pago');
+        renderPago();
+      } catch (e) { err.textContent = e.message; btn.disabled = false; }
     }
 
     // Clientes
@@ -337,8 +265,8 @@
         vacio.classList.add('hidden');
         tbody.innerHTML = contactosCache.map(c => `
           <tr class="hover:bg-slate-50">
-            <td class="px-5 py-3 font-medium">${c.nombre_perfil_whatsapp || '—'}</td>
-            <td class="px-5 py-3 text-slate-600">${c.telefono_cliente}</td>
+            <td class="px-5 py-3 font-medium">${escPago(c.nombre_perfil_whatsapp || '—')}</td>
+            <td class="px-5 py-3 text-slate-600">${escPago(c.telefono_cliente)}</td>
             <td class="px-5 py-3 text-slate-500">${formatFecha(c.ultima_interaccion)}</td>
             <td class="px-5 py-3">${c.veces_interactuado}</td>
           </tr>

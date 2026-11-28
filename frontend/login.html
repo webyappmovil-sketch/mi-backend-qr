@@ -208,18 +208,13 @@
           }
         });
     }
-     if (planElegido === 'Starter' && new URLSearchParams(location.search).has('plan')) {
+     // Planes: Starter = Básico, Pro = Comercial, Business = Premium (precios sin IVA, sin impresión)
+     if (new URLSearchParams(location.search).has('plan')) {
       setMode('registro');
-      const avisoGratis = document.getElementById('aviso-codigo');
-      avisoGratis.textContent = 'Plan gratuito: tu QR funciona desde el registro durante 60 días.';
-      avisoGratis.classList.remove('hidden');
-    }
-     if (planElegido === 'Pro' || planElegido === 'Business') {
-      setMode('registro');
+      const PLANES_INFO = { Starter: ['Básico', 15], Pro: ['Comercial', 25], Business: ['Premium', 35] };
+      const info = PLANES_INFO[planElegido] || PLANES_INFO.Starter;
       const avisoPlan = document.getElementById('aviso-codigo');
-      avisoPlan.textContent = planElegido === 'Pro'
-        ? 'Cuenta del Plan Pro: 19,99 € al mes.'
-        : 'Cuenta del Plan Business: 29,99 € al mes.';
+      avisoPlan.textContent = `Plan ${info[0]}: ${info[1]} € al mes (no incluye IVA ni la impresión de los QR). Al registrarte pagarás tu plan para activar el QR.`;
       avisoPlan.classList.remove('hidden');
     }
   </script>

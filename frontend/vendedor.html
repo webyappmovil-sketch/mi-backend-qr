@@ -53,6 +53,7 @@
 
   <script src="js/app.js"></script>
   <script>
+    const escV = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const user = Auth.requireAuth('vendedor');
 
         function copiarEnlace() {
@@ -94,9 +95,9 @@
         }
         body.innerHTML = lista.map(n => `
           <tr>
-                        <td class="px-5 py-3 font-semibold">${n.nombre_empresa}</td>
-            <td class="px-5 py-3">${n.email}</td>
-            <td class="px-5 py-3">${n.telefono_whatsapp || ''}</td>
+                        <td class="px-5 py-3 font-semibold">${escV(n.nombre_empresa)}</td>
+            <td class="px-5 py-3">${escV(n.email)}</td>
+            <td class="px-5 py-3">${escV(n.telefono_whatsapp || '')}</td>
             <td class="px-5 py-3">${dinero(n)}</td>
           </tr>
         `).join('');

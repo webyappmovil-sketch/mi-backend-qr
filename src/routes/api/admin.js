@@ -5,13 +5,18 @@
  * GET   /api/admin/pedidos
  * PATCH /api/admin/pedidos/:id/estado
  * GET   /api/admin/metricas
- * GET   /api/admin/pagos        cobros reales recibidos por Stripe
+ * GET   /api/admin/pagos                      cobros registrados
+ * GET   /api/admin/solicitudes-pago           "Ya he pagado" de los negocios
+ * POST  /api/admin/solicitudes-pago/:id/confirmar | /rechazar
+ * GET   /api/admin/limpieza  · POST (borrar datos de prueba; protegido)
  */
 
 import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../../middleware/auth.js';
-import { Negocio, PedidoImpresion, ConfiguracionQR, ClienteCapturado, Escaneo, Vendedor, Pago } from '../../models/index.js';
-import { inicioDiaMadrid, TZ } from '../../services/planes.js';
+import { sequelize, Negocio, PedidoImpresion, ConfiguracionQR, ClienteCapturado, Escaneo, Vendedor, Pago, SolicitudPago, Participacion } from '../../models/index.js';
+import { inicioDiaMadrid, TZ, estadoPago, masUnMes } from '../../services/planes.js';
+import { PAIS } from '../../config/pais.js';
+import { registrarPago } from '../../services/pagos.js';
 import { Op } from 'sequelize';
 
 const router = Router();
@@ -27,45 +32,30 @@ router.get('/negocios', async (req, res) => {
       attributes: [
         'id', 'nombre_empresa', 'email', 'telefono_whatsapp',
         'plan_actual', 'estado_suscripcion', 'fecha_activacion',
-        'fecha_proximo_pago',         'created_at', 'vendedor_id'
+        'fecha_proximo_pago', 'created_at', 'vendedor_id'
       ],
-            order: [['created_at', 'DESC']]
+      order: [['created_at', 'DESC']]
     });
 
-    const ids = negocios.map(n => n.id);
-    const pedidos = ids.length
-      ? await PedidoImpresion.findAll({
-          where: { negocio_id: ids },
-          order: [['created_at', 'DESC']]
-        })
-      : [];
-    const ultimoPedido = new Map();
-    for (const p of pedidos) {
-      if (!ultimoPedido.has(p.negocio_id)) ultimoPedido.set(p.negocio_id, p);
-    }
     const vids = [...new Set(negocios.map(n => n.vendedor_id).filter(Boolean))];
     const vendedores = vids.length
       ? await Vendedor.findAll({ where: { id: vids }, attributes: ['id', 'nombre'] })
       : [];
     const nombresVend = new Map(vendedores.map(v => [v.id, v.nombre]));
+    const pendientes = await SolicitudPago.findAll({ where: { estado: 'Pendiente' }, attributes: ['negocio_id'], raw: true });
+    const conSolicitud = new Set(pendientes.map(x => x.negocio_id));
+
     const lista = negocios.map(n => {
       const plain = n.toJSON();
-      const ped = ultimoPedido.get(n.id);
-      let pagado_eur = null;
-      let pagado_detalle = null;
-      if (ped) {
-        pagado_eur = ped.tipo_material === 'Vinilo' ? 20 : 10;
-        pagado_detalle = ped.tipo_material === 'Vinilo' ? 'Vinilo' : 'Papel';
-      } else if (plain.plan_actual === 'Pro') {
-        pagado_eur = 19.99;
-        pagado_detalle = 'mes';
-      } else if (plain.plan_actual === 'Business') {
-        pagado_eur = 29.99;
-        pagado_detalle = 'mes';
-      }
-            plain.vendedor_nombre = plain.vendedor_id ? (nombresVend.get(plain.vendedor_id) || 'Vendedor') : 'ECUAWEB';
-      plain.pagado_eur = pagado_eur;
-      plain.pagado_detalle = pagado_detalle;
+      const pago = estadoPago(n);
+      const cfg = PAIS.planes[plain.plan_actual];
+      plain.vendedor_nombre = plain.vendedor_id ? (nombresVend.get(plain.vendedor_id) || 'Vendedor') : 'Directo';
+      plain.nombre_plan = cfg ? cfg.nombre : plain.plan_actual;
+      plain.pagado_eur = cfg ? cfg.precio_centimos / 100 : null;
+      plain.pagado_detalle = 'al mes';
+      plain.estado_pago = pago.estado;
+      plain.vence = pago.vence;
+      plain.solicitud_pendiente = conSolicitud.has(n.id);
       return plain;
     });
 
@@ -94,6 +84,10 @@ router.patch('/negocios/:id/estado', async (req, res) => {
     if (estado === 'Activo' && !negocio.fecha_activacion) {
       updates.fecha_activacion = new Date();
     }
+    // Activar a mano da un mes desde hoy, salvo que ya tenga un vencimiento vigente
+    if (estado === 'Activo' && !(negocio.fecha_proximo_pago && new Date(negocio.fecha_proximo_pago) > new Date())) {
+      updates.fecha_proximo_pago = masUnMes(new Date());
+    }
     await negocio.update(updates);
 
     res.json({
@@ -119,6 +113,9 @@ router.delete('/negocios/:id', async (req, res) => {
     if (!negocio) return res.status(404).json({ error: 'Negocio no encontrado' });
 
     await Escaneo.destroy({ where: { negocio_id: negocio.id } });
+    await Participacion.destroy({ where: { negocio_id: negocio.id } });
+    await Pago.destroy({ where: { negocio_id: negocio.id } });
+    await SolicitudPago.destroy({ where: { negocio_id: negocio.id } });
     await ClienteCapturado.destroy({ where: { negocio_id: negocio.id } });
     await PedidoImpresion.destroy({ where: { negocio_id: negocio.id } });
     await ConfiguracionQR.destroy({ where: { negocio_id: negocio.id } });
@@ -196,132 +193,27 @@ router.patch('/pedidos/:id/estado', async (req, res) => {
 router.get('/metricas', async (req, res) => {
   try {
     const totalNegocios = await Negocio.count();
-    const activos = await Negocio.count({ where: { estado_suscripcion: 'Activo' } });
-    const pendientes = await PedidoImpresion.count({ where: { estado: 'Pendiente' } });
+    const todos = await Negocio.findAll({ attributes: ['plan_actual', 'estado_suscripcion', 'fecha_proximo_pago'] });
+    const vigentes = todos.filter(n => estadoPago(n).estado === 'activo');
+    const mrr = vigentes.reduce((suma, n) => suma + ((PAIS.planes[n.plan_actual]?.precio_centimos || 0) / 100), 0);
+    const porConfirmar = await SolicitudPago.count({ where: { estado: 'Pendiente' } });
 
-    // MRR aproximado
-    const proCount = await Negocio.count({
-      where: { plan_actual: 'Pro', estado_suscripcion: 'Activo' }
-    });
-    const businessCount = await Negocio.count({
-      where: { plan_actual: 'Business', estado_suscripcion: 'Activo' }
-    });
-    const mrr = (proCount * 19.99) + (businessCount * 29.99);
-    const pedidosTodos = await PedidoImpresion.findAll({ attributes: ['tipo_material'] });
-    const impresiones = pedidosTodos.reduce((suma, p) => {
-      return suma + (p.tipo_material === 'Vinilo' ? 20 : 10);
-    }, 0);
-    // Registros de hoy
     const hoy = new Date();
     hoy.setHours(0, 0, 0, 0);
-    const registrosHoy = await Negocio.count({
-      where: { created_at: { [Op.gte]: hoy } }
-    });
+    const registrosHoy = await Negocio.count({ where: { created_at: { [Op.gte]: hoy } } });
 
     res.json({
       total_negocios: totalNegocios,
-      activos,
-      pedidos_pendientes: pendientes,
-           mrr: Math.round(mrr * 100) / 100,
-      impresiones: Math.round(impresiones * 100) / 100,
+      activos: vigentes.length,
+      por_confirmar: porConfirmar,
+      mrr: Math.round(mrr * 100) / 100,
       registros_hoy: registrosHoy
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
-function codigoVendedor() {
-  const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let s = '';
-  for (let i = 0; i < 6; i++) s += letras[Math.floor(Math.random() * letras.length)];
-  return s;
-}
 
-router.get('/vendedores', async (req, res) => {
-  try {
-    const lista = await Vendedor.findAll({ order: [['created_at', 'DESC']] });
-    const base = process.env.APP_BASE_URL || 'https://plataforma-qr-backend.onrender.com';
-    const vendedores = lista.map((v) => ({
-      id: v.id,
-      nombre: v.nombre,
-      email: v.email,
-      telefono: v.telefono,
-      codigo: v.codigo,
-      estado: v.estado,
-      tiene_clave: !!v.password_hash,
-      enlace: `${base}/login.html?v=${v.codigo}`
-    }));
-    res.json({
-      vendedores,
-      codigo_admin: 'DIRECTO',
-      enlace_admin: `${base}/login.html?v=DIRECTO`
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-router.post('/vendedores', async (req, res) => {
-  try {
-    const nombre = String(req.body.nombre || '').trim();
-    const email = String(req.body.email || '').trim().toLowerCase();
-    const telefono = String(req.body.telefono || '').trim();
-    if (!nombre || !email || !telefono) {
-      return res.status(400).json({ error: 'Nombre, email y teléfono son obligatorios' });
-    }
-    const existe = await Vendedor.findOne({ where: { email } });
-    if (existe) return res.status(400).json({ error: 'Ese email ya está registrado' });
-
-    let codigo = codigoVendedor();
-    while (await Vendedor.findOne({ where: { codigo } })) codigo = codigoVendedor();
-
-    const vendedor = await Vendedor.create({
-      nombre, email, telefono, codigo, estado: 'Activo'
-    });
-    const base = process.env.APP_BASE_URL || 'https://plataforma-qr-backend.onrender.com';
-    res.json({
-      ok: true,
-      vendedor: {
-        id: vendedor.id,
-        nombre: vendedor.nombre,
-        email: vendedor.email,
-        telefono: vendedor.telefono,
-        codigo: vendedor.codigo,
-        estado: vendedor.estado,
-        enlace: `${base}/login.html?v=${vendedor.codigo}`
-      }
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-router.patch('/vendedores/:id/estado', async (req, res) => {
-  try {
-    const estado = req.body.estado;
-    if (!['Activo', 'Bloqueado'].includes(estado)) {
-      return res.status(400).json({ error: 'Estado inválido' });
-    }
-    const vendedor = await Vendedor.findByPk(req.params.id);
-    if (!vendedor) return res.status(404).json({ error: 'Vendedor no encontrado' });
-    await vendedor.update({ estado });
-    res.json({ ok: true });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-router.delete('/vendedores/:id', async (req, res) => {
-  try {
-    const vendedor = await Vendedor.findByPk(req.params.id);
-    if (!vendedor) return res.status(404).json({ error: 'Vendedor no encontrado' });
-    await Negocio.update({ vendedor_id: null }, { where: { vendedor_id: vendedor.id } });
-    await vendedor.destroy();
-    res.json({ ok: true });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
 /**
  * GET /api/admin/pagos
  * Cobros reales (suscripciones, renovaciones e impresiones) con quién pagó y su vendedor.
@@ -359,6 +251,130 @@ router.get('/pagos', async (req, res) => {
   } catch (error) {
     console.error('[Admin pagos]', error);
     res.status(500).json({ error: 'No se pudieron cargar los pagos' });
+  }
+});
+
+/* ═════════ "Ya he pagado" (cobro manual con enlace de Revolut) ═════════ */
+
+const referenciaDe = negocio => 'REF-' + String(negocio.id).replace(/-/g, '').slice(0, 6).toUpperCase();
+
+router.get('/solicitudes-pago', async (req, res) => {
+  try {
+    const estado = ['Pendiente', 'Confirmada', 'Rechazada'].includes(req.query.estado) ? req.query.estado : 'Pendiente';
+    const filas = await SolicitudPago.findAll({
+      where: { estado }, order: [['created_at', 'DESC']], limit: 500,
+      include: [{ model: Negocio, as: 'negocio', attributes: ['id', 'nombre_empresa', 'email', 'telefono_whatsapp', 'plan_actual', 'estado_suscripcion', 'fecha_proximo_pago'] }]
+    });
+    res.json({
+      solicitudes: filas.map(f => ({
+        id: f.id, estado: f.estado, creada: f.created_at, plan: f.plan,
+        nombre_plan: PAIS.planes[f.plan]?.nombre || f.plan, importe_centimos: f.importe_centimos,
+        pagador_nombre: f.pagador_nombre, comentario: f.comentario,
+        negocio: f.negocio?.nombre_empresa || '(eliminado)', negocio_email: f.negocio?.email || null,
+        negocio_whatsapp: f.negocio?.telefono_whatsapp || null,
+        referencia: f.negocio ? referenciaDe(f.negocio) : null,
+        estado_pago: f.negocio ? estadoPago(f.negocio).estado : null
+      }))
+    });
+  } catch (error) {
+    console.error('[Admin solicitudes]', error);
+    res.status(500).json({ error: 'No se pudieron cargar los pagos por confirmar' });
+  }
+});
+
+/** Confirmar: activa el plan elegido un mes y registra el cobro */
+router.post('/solicitudes-pago/:id/confirmar', async (req, res) => {
+  try {
+    const sol = await SolicitudPago.findByPk(req.params.id);
+    if (!sol) return res.status(404).json({ error: 'Solicitud no encontrada' });
+    if (sol.estado !== 'Pendiente') return res.status(409).json({ error: `Esta solicitud ya estaba ${sol.estado.toLowerCase()}` });
+    const negocio = await Negocio.findByPk(sol.negocio_id);
+    if (!negocio) return res.status(404).json({ error: 'El negocio ya no existe' });
+
+    const ahora = new Date();
+    const antes = estadoPago(negocio, ahora);
+    // Si pagó antes de vencer, el mes se suma al vencimiento actual (no pierde días)
+    const base = antes.estado === 'activo' && antes.vence && antes.vence > ahora ? antes.vence : ahora;
+    const nuevoVence = masUnMes(base);
+
+    await negocio.update({
+      plan_actual: sol.plan,
+      estado_suscripcion: 'Activo',
+      fecha_activacion: negocio.fecha_activacion || ahora,
+      fecha_proximo_pago: nuevoVence
+    });
+    await registrarPago({
+      negocio_id: negocio.id,
+      tipo: antes.estado === 'activo' || antes.estado === 'vencido' ? 'Renovacion' : 'Suscripcion',
+      plan: sol.plan, importe_centimos: sol.importe_centimos, moneda: PAIS.moneda,
+      referencia: `manual-${sol.id}`,
+      pagador_nombre: sol.pagador_nombre, pagador_email: negocio.email
+    });
+    await sol.update({ estado: 'Confirmada', resuelta_en: ahora });
+    res.json({ ok: true, vence: nuevoVence });
+  } catch (error) {
+    console.error('[Admin confirmar pago]', error);
+    res.status(500).json({ error: 'No se pudo confirmar el pago' });
+  }
+});
+
+router.post('/solicitudes-pago/:id/rechazar', async (req, res) => {
+  try {
+    const sol = await SolicitudPago.findByPk(req.params.id);
+    if (!sol) return res.status(404).json({ error: 'Solicitud no encontrada' });
+    if (sol.estado !== 'Pendiente') return res.status(409).json({ error: `Esta solicitud ya estaba ${sol.estado.toLowerCase()}` });
+    const motivo = String(req.body?.motivo || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 200) || 'No hemos encontrado el pago. Revisa los datos e inténtalo de nuevo.';
+    await sol.update({ estado: 'Rechazada', motivo_rechazo: motivo, resuelta_en: new Date() });
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: 'No se pudo rechazar' });
+  }
+});
+
+/* ═════════ Limpieza de datos de prueba (protegida) ═════════ */
+
+const limpiezaPermitida = () => process.env.PERMITIR_LIMPIEZA === 'SI';
+
+async function contarTodo() {
+  const [negocios, vendedores, qrs, escaneos, participaciones, pagos, solicitudes_pago, pedidos_impresion, clientes_whatsapp] = await Promise.all([
+    Negocio.count(), Vendedor.count(), ConfiguracionQR.count(), Escaneo.count(), Participacion.count(),
+    Pago.count(), SolicitudPago.count(), PedidoImpresion.count(), ClienteCapturado.count()
+  ]);
+  return { negocios, vendedores, qrs, escaneos, participaciones, pagos, solicitudes_pago, pedidos_impresion, clientes_whatsapp };
+}
+
+/** Qué se borraría (no borra nada) */
+router.get('/limpieza', async (req, res) => {
+  try {
+    res.json({ permitida: limpiezaPermitida(), conteos: await contarTodo(), se_conserva: 'Solo tu cuenta de administrador' });
+  } catch (error) {
+    res.status(500).json({ error: 'No se pudo calcular' });
+  }
+});
+
+/**
+ * Borra TODO salvo las cuentas de administrador.
+ * Exige: variable PERMITIR_LIMPIEZA=SI en el servidor + escribir "BORRAR TODO".
+ */
+router.post('/limpieza', async (req, res) => {
+  try {
+    if (!limpiezaPermitida()) {
+      return res.status(403).json({ error: 'La limpieza está desactivada. Añade en Render la variable PERMITIR_LIMPIEZA=SI y vuelve a desplegar.' });
+    }
+    if (req.body?.confirmacion !== 'BORRAR TODO') {
+      return res.status(400).json({ error: 'Escribe exactamente BORRAR TODO para confirmar' });
+    }
+    const antes = await contarTodo();
+    await sequelize.transaction(async (t) => {
+      for (const M of [Escaneo, Participacion, Pago, SolicitudPago, ClienteCapturado, PedidoImpresion, ConfiguracionQR, Negocio, Vendedor]) {
+        await M.destroy({ where: {}, transaction: t });
+      }
+    });
+    console.warn('[Admin] LIMPIEZA ejecutada:', JSON.stringify(antes));
+    res.json({ ok: true, borrado: antes, despues: await contarTodo() });
+  } catch (error) {
+    console.error('[Admin limpieza]', error);
+    res.status(500).json({ error: 'No se pudo completar la limpieza (no se ha borrado nada)' });
   }
 });
 

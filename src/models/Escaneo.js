@@ -33,11 +33,28 @@ const Escaneo = sequelize.define('Escaneo', {
     type: DataTypes.DATE,
     allowNull: false,
     defaultValue: DataTypes.NOW
+  },
+  // Huella anónima (HMAC de IP + navegador + día; la IP no se guarda): un móvil cuenta una vez por QR y día
+  huella: {
+    type: DataTypes.STRING(64),
+    allowNull: true
+  },
+  // Huella del móvil en TODO el negocio ese día: la primera vez que aparece cuenta como "escaneo" en las métricas
+  huella_negocio: {
+    type: DataTypes.STRING(64),
+    allowNull: true
+  },
+  cuenta_negocio: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: true
   }
 }, {
   tableName: 'escaneos',
   updatedAt: false,
   indexes: [
+    { fields: ['huella'], unique: true },
+    { fields: ['huella_negocio'] },
     { fields: ['negocio_id', 'scanned_at'] },
     { fields: ['qr_id', 'scanned_at'] }
   ]

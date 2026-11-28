@@ -6,7 +6,6 @@
  */
 
 import { Router } from 'express';
-import { calcularFinPrueba } from '../../services/planes.js';
 import bcrypt from 'bcrypt';
 import dotenv from 'dotenv';
 import { Negocio, SuperAdmin, ConfiguracionQR, Vendedor, PedidoImpresion } from '../../models/index.js';
@@ -34,6 +33,15 @@ router.post('/registro', async (req, res) => {
 
     if (password.length < 6) {
       return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
+    }
+
+    // Se guardan limpios: estos textos se muestran en los paneles (sin < > ni caracteres de control)
+    const nombreLimpio = String(nombre_empresa).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 100);
+    if (nombreLimpio.length < 2) {
+      return res.status(400).json({ error: 'Escribe el nombre de tu negocio' });
+    }
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(String(email).trim())) {
+      return res.status(400).json({ error: 'Escribe un email válido' });
     }
 
     const phoneClean = String(telefono_whatsapp).replace(/\D/g, '');
@@ -64,17 +72,15 @@ router.post('/registro', async (req, res) => {
 
     const planElegido = ['Pro', 'Business'].includes(req.body.plan) ? req.body.plan : 'Starter';
     const negocio = await Negocio.create({
-      nombre_empresa: nombre_empresa.trim(),
+      nombre_empresa: nombreLimpio,
       email: email.toLowerCase().trim(),
       password_hash: password, // se hashea en el hook beforeCreate
       telefono_whatsapp: phoneClean,
       vendedor_id: vendedorId,
       plan_actual: planElegido,
-      // Plan gratuito: el QR funciona desde el registro durante 60 días.
-      // Pro/Business siguen pendientes hasta que se complete el pago.
-      estado_suscripcion: planElegido === 'Starter' ? 'Activo' : 'Pendiente_Impresion',
-      fecha_activacion: planElegido === 'Starter' ? new Date() : null,
-      prueba_fin: planElegido === 'Starter' ? calcularFinPrueba() : null
+      // No hay plan gratuito: la cuenta queda pendiente hasta que se pague (el QR no funciona antes).
+      estado_suscripcion: 'Pendiente_Impresion',
+      fecha_activacion: null
     });
 
     // Crear QR por defecto vacío
@@ -136,7 +142,7 @@ router.post('/registro', async (req, res) => {
  */
 router.post('/registro-vendedor', async (req, res) => {
   try {
-    const nombre = String(req.body.nombre || '').trim();
+    const nombre = String(req.body.nombre || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 100);
     const email = String(req.body.email || '').trim().toLowerCase();
     const password = String(req.body.password || '');
     const telefono = String(req.body.telefono || '').replace(/\D/g, '');

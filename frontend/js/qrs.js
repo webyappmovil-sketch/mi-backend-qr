@@ -12,7 +12,7 @@ const QRS = (() => {
     WhatsApp: { nombre: 'Chat de WhatsApp',  desc: 'Abre un chat con tu negocio.', emoji: '💬' }
   };
   const ORDEN_TIPOS = ['Ruleta', 'Enlace', 'Enlaces', 'Texto', 'WhatsApp'];
-  const NOMBRE_PLAN = { Starter: 'Gratuito', Pro: 'Pro', Business: 'Business' };
+  const NOMBRE_PLAN = { Starter: 'Básico', Pro: 'Comercial', Business: 'Premium' };
   const COLORES = [['#7F77DD', 'Morado'], ['#1D9E75', 'Verde'], ['#D85A30', 'Naranja'], ['#EF9F27', 'Amarillo'], ['#D4537E', 'Rosa'], ['#378ADD', 'Azul'], ['#888780', 'Gris']];
   const ICONOS = [['whatsapp', '💬 WhatsApp'], ['pdf', '📄 PDF / carta'], ['web', '🌐 Web'], ['video', '▶️ Vídeo'], ['catalogo', '📖 Catálogo'], ['mapa', '📍 Mapa'], ['telefono', '📞 Teléfono'], ['email', '✉️ Email'], ['otro', '🔗 Otro']];
   const RULETA_DEFECTO = () => ({
@@ -28,7 +28,8 @@ const QRS = (() => {
     periodo_dias: 7, validez: 'dia', enlaces: []
   });
 
-  let S = { qrs: [], plan: null, estado: null, telefono: '', modal: null };
+  let S = { qrs: [], plan: null, estado: null, telefono: '', baseUrl: '', modal: null };
+  const urlQR = id => `${S.baseUrl || window.location.origin}/r/${id}`;
   let participantes = [];
 
   const $ = id => document.getElementById(id);
@@ -39,55 +40,55 @@ const QRS = (() => {
   async function cargar() {
     try {
       const d = await API.request('/api/negocio/qrs');
-      S.qrs = d.qrs; S.plan = d.plan; S.estado = d.estado; S.telefono = d.telefono_whatsapp || '';
+      S.qrs = d.qrs; S.plan = d.plan; S.estado = d.estado; S.telefono = d.telefono_whatsapp || ''; S.baseUrl = d.base_url || '';
       if (S.qrs[0]) { window.qrId = S.qrs[0].id; Auth.updateUser({ qrId: S.qrs[0].id }); }
       Auth.updateUser({ estado: d.estado, plan: d.plan.plan });
-      if (typeof actualizarBadgeEstado === 'function') actualizarBadgeEstado(d.estado);
+      if (typeof actualizarBadgeEstado === 'function') actualizarBadgeEstado(d.estado, d.plan.pago.estado);
       const bp = $('badge-plan'); if (bp) bp.textContent = d.plan.nombre_plan;
-      renderBannerPrueba(); renderPanel();
+      renderBanner(); renderPanel();
     } catch (e) { toast('Error cargando tus QR: ' + e.message, 'error'); }
   }
 
   /* ───────────── Banner y barra de plan ───────────── */
-  function renderBannerPrueba() {
-    const b = $('banner-prueba'); if (!b) return;
-    const p = S.plan.prueba;
+  function renderBanner() {
+    const b = $('banner-pendiente'); if (!b) return;
+    const P = S.plan.pago;
     let html = '', cls = '';
-    if (p.estado === 'activa' && p.dias_restantes <= 15) {
+    if (P.estado === 'pendiente') {
       cls = 'bg-amber-50 border-amber-200 text-amber-900';
-      html = `<strong>Te quedan ${p.dias_restantes} ${p.dias_restantes === 1 ? 'día' : 'días'} de prueba gratuita.</strong> Mejora tu plan antes del ${fecha(p.fin)} para que tu QR siga funcionando.`;
-    } else if (p.estado === 'cortesia') {
-      cls = 'bg-orange-50 border-orange-200 text-orange-900';
-      html = `<strong>Tu prueba ha terminado.</strong> Tu QR seguirá funcionando hasta el ${fecha(p.cortesia_hasta)}. Después se pausará.`;
-    } else if (p.estado === 'pausada') {
+      html = '<strong>Tu QR aún no está activo.</strong> Elige tu plan y paga para activarlo.';
+    } else if (P.estado === 'vencido') {
       cls = 'bg-red-50 border-red-200 text-red-900';
-      html = '<strong>Tu QR está pausado.</strong> Mejora tu plan para reactivarlo: no se ha borrado nada.';
+      html = `<strong>Tu plan venció el ${fecha(P.vence)} y tus QR están bloqueados.</strong> Renueva el pago para reactivarlos.`;
+    } else if (P.estado === 'activo' && P.dias_restantes !== null && P.dias_restantes <= 5) {
+      cls = 'bg-amber-50 border-amber-200 text-amber-900';
+      html = `<strong>Tu plan vence el ${fecha(P.vence)}</strong> (${P.dias_restantes <= 1 ? 'queda 1 día' : `quedan ${P.dias_restantes} días`}). Renueva antes para que tus QR no se bloqueen.`;
     }
     b.className = html ? `border-b ${cls}` : 'hidden';
-    b.innerHTML = html ? `<div class="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"><p class="text-sm">${html}</p><button onclick="abrirMejora()" class="text-sm font-semibold bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg whitespace-nowrap">Mejorar plan</button></div>` : '';
+    b.innerHTML = html ? `<div class="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"><p class="text-sm">${html}</p><button onclick="abrirPago()" class="text-sm font-semibold bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg whitespace-nowrap">${P.estado === 'pendiente' ? 'Elegir plan y pagar' : 'Renovar plan'} →</button></div>` : '';
   }
 
-  function textoPrueba() {
-    const p = S.plan.prueba;
-    if (p.estado === 'activa') return `Prueba gratuita: ${p.dias_restantes} ${p.dias_restantes === 1 ? 'día restante' : 'días restantes'} (hasta el ${fecha(p.fin)})`;
-    if (p.estado === 'cortesia') return `Prueba terminada. Funciona hasta el ${fecha(p.cortesia_hasta)}`;
-    if (p.estado === 'pausada') return 'Prueba terminada: QR pausado';
+  function textoPago() {
+    const P = S.plan.pago;
+    if (P.estado === 'pendiente') return 'Pendiente de pago: tus QR se activarán cuando pagues.';
+    if (P.estado === 'vencido') return `Vencido el ${fecha(P.vence)}: tus QR están bloqueados hasta que renueves.`;
+    if (P.estado === 'suspendido') return 'Cuenta suspendida. Contacta con el administrador.';
+    if (P.vence) return `Activo hasta el ${fecha(P.vence)}.`;
     return '';
   }
 
   /* ───────────── Lista de QR ───────────── */
   function renderPanel() {
-    const P = S.plan, lleno = P.qr_usados >= P.max_qr, pausado = P.prueba.estado === 'pausada';
-    const gratis = P.plan === 'Starter';
+    const P = S.plan, bloqueado = ['vencido', 'suspendido'].includes(P.pago.estado);
     let h = `<div class="bg-white rounded-2xl border border-slate-200 p-5 mb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
       <div>
         <p class="font-bold text-lg">Plan ${esc(P.nombre_plan)} <span class="text-sm font-normal text-slate-500">· ${P.qr_usados} de ${P.max_qr} QR usados</span></p>
-        ${textoPrueba() ? `<p class="text-sm text-slate-500 mt-0.5">${esc(textoPrueba())}</p>` : ''}
-        ${gratis ? '<p class="text-xs text-slate-400 mt-1">El plan gratuito incluye 1 QR de enlace directo. La ruleta, los otros tipos de QR y las métricas completas están en Pro y Business.</p>' : ''}
+        ${textoPago() ? `<p class="text-sm text-slate-500 mt-0.5">${esc(textoPago())}</p>` : ''}
+        ${P.plan === 'Starter' ? '<p class="text-xs text-slate-400 mt-1">El plan Básico incluye 1 QR (ruleta, enlace directo o WhatsApp) y 1 enlace después de jugar. Con el plan Comercial tienes hasta 5 QR y todos los tipos.</p>' : ''}
       </div>
       <div class="flex gap-2 flex-wrap">
-        ${gratis ? '<button onclick="abrirMejora()" class="text-sm font-semibold border border-green-600 text-green-700 hover:bg-green-50 px-4 py-2.5 rounded-xl">Mejorar plan</button>' : ''}
-        <button onclick="QRS.nuevo()" ${pausado ? 'disabled' : ''} class="text-sm font-semibold bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white px-4 py-2.5 rounded-xl">+ Crear QR</button>
+        <button onclick="abrirPago()" class="text-sm font-semibold border border-green-600 text-green-700 hover:bg-green-50 px-4 py-2.5 rounded-xl">Pagar / cambiar de plan</button>
+        <button onclick="QRS.nuevo()" ${bloqueado ? 'disabled' : ''} class="text-sm font-semibold bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white px-4 py-2.5 rounded-xl">+ Crear QR</button>
       </div>
     </div>`;
     if (!S.qrs.length) h += '<p class="text-center text-slate-400 py-10">Aún no tienes ningún QR. Crea el primero.</p>';
@@ -104,23 +105,23 @@ const QRS = (() => {
           <span class="text-xs font-semibold bg-slate-100 text-slate-600 px-2 py-1 rounded-full whitespace-nowrap">${q.escaneos} ${q.escaneos === 1 ? 'escaneo' : 'escaneos'}</span>
         </div>
         <div class="my-3 flex justify-center"><canvas id="qr-prev-${i}" class="w-36 h-36 border border-slate-100 rounded-lg"></canvas></div>
-        <p class="text-[11px] text-slate-400 break-all text-center mb-3">${esc(redirectUrl(q.id))}</p>
+        <p class="text-[11px] text-slate-400 break-all text-center mb-3">${esc(urlQR(q.id))}</p>
         <div class="mt-auto grid grid-cols-3 gap-2 text-sm">
           <button onclick="QRS.descargar(${i})" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg py-2">Descargar</button>
-          <button onclick="QRS.editar(${i})" ${pausado ? 'disabled' : ''} class="border border-slate-200 hover:bg-slate-50 disabled:opacity-50 font-semibold rounded-lg py-2">Editar</button>
-          <button onclick="QRS.eliminar(${i})" ${pausado ? 'disabled' : ''} class="border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 font-semibold rounded-lg py-2">Eliminar</button>
+          <button onclick="QRS.editar(${i})" ${bloqueado ? 'disabled' : ''} class="border border-slate-200 hover:bg-slate-50 disabled:opacity-50 font-semibold rounded-lg py-2">Editar</button>
+          <button onclick="QRS.eliminar(${i})" ${bloqueado ? 'disabled' : ''} class="border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 font-semibold rounded-lg py-2">Eliminar</button>
         </div>
       </div>`;
     });
     h += '</div>';
     $('qr-panel').innerHTML = h;
-    S.qrs.forEach((q, i) => { try { QRLocal.dibujar($('qr-prev-' + i), redirectUrl(q.id), 300); } catch (e) { /* sin vista previa */ } });
+    S.qrs.forEach((q, i) => { try { QRLocal.dibujar($('qr-prev-' + i), urlQR(q.id), 300); } catch (e) { /* sin vista previa */ } });
   }
 
   function descargar(i) {
     const q = S.qrs[i];
     if (S.estado === 'Pendiente_Impresion') return toast('Activa tu cuenta para descargar el QR.', 'error');
-    const c = QRLocal.dibujar(document.createElement('canvas'), redirectUrl(q.id), 1200);
+    const c = QRLocal.dibujar(document.createElement('canvas'), urlQR(q.id), 1200);
     const a = document.createElement('a');
     a.download = `qr-${(q.nombre || 'qr').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
     a.href = c.toDataURL('image/png');
@@ -139,7 +140,7 @@ const QRS = (() => {
     const P = S.plan;
     if (P.qr_usados >= P.max_qr) {
       toast(`Has llegado al límite de tu plan (${P.max_qr} ${P.max_qr === 1 ? 'QR' : 'QR'}).`, 'error');
-      if (P.plan === 'Starter') abrirMejora();
+      if (P.plan !== 'Business') abrirMejora();
       return;
     }
     S.modal = { modo: 'crear', tipo: null, form: null };
@@ -160,7 +161,7 @@ const QRS = (() => {
 
   function elegirTipo(tipo) {
     if (!S.plan.tipos_permitidos.includes(tipo)) {
-      toast('Este tipo de QR está disponible desde el plan Pro.', 'error');
+      toast('Este tipo de QR está disponible desde el plan Comercial.', 'error');
       return abrirMejora();
     }
     const base = { nombre: '' };
@@ -202,7 +203,7 @@ const QRS = (() => {
     if (tipo === 'Enlaces') return `
       <label class="block text-sm font-medium mb-1">Título de la página</label>
       <input id="f-titulo" class="${campo} mb-3" maxlength="60" value="${esc(f.titulo)}">
-      ${filasEnlaces(f.enlaces, 12)}`;
+      ${filasEnlaces(f.enlaces, S.plan.max_enlaces_pagina || 5)}`;
     if (tipo === 'Texto') return `
       <label class="block text-sm font-medium mb-1">Título</label>
       <input id="f-titulo" class="${campo} mb-3" maxlength="60" value="${esc(f.titulo)}">
@@ -255,7 +256,7 @@ const QRS = (() => {
       </div>
       <p class="text-xs text-slate-400 mt-2">Cada persona puede jugar una vez al día. Si un premio llega a su tope diario, esa casilla aparece como "Sigue probando"; si no queda ningún premio, se avisa antes de pedir datos.</p>
       <p class="text-sm font-medium mt-4 mb-1">Qué ve el cliente después de jugar (opcional)</p>
-      ${filasEnlaces(f.enlaces, 6)}`;
+      ${filasEnlaces(f.enlaces, S.plan.max_enlaces_ruleta)}`;
   }
 
   function renderModal() {
@@ -267,7 +268,7 @@ const QRS = (() => {
       cuerpo = '<div class="grid sm:grid-cols-2 gap-3">' + ORDEN_TIPOS.map(t => {
         const bloq = !S.plan.tipos_permitidos.includes(t);
         return `<button onclick="QRS.elegirTipo('${t}')" class="text-left border-2 ${bloq ? 'border-slate-100 bg-slate-50' : 'border-slate-200 hover:border-green-500'} rounded-xl p-4">
-          <p class="font-semibold">${TIPOS[t].emoji} ${TIPOS[t].nombre} ${bloq ? '<span class="text-[11px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full ml-1">Desde Pro</span>' : ''}</p>
+          <p class="font-semibold">${TIPOS[t].emoji} ${TIPOS[t].nombre} ${bloq ? '<span class="text-[11px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full ml-1">Desde Comercial</span>' : ''}</p>
           <p class="text-xs text-slate-500 mt-1">${TIPOS[t].desc}</p></button>`;
       }).join('') + '</div>';
     } else {
