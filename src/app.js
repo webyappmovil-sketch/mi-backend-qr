@@ -144,7 +144,9 @@ async function start() {
     await sequelize.authenticate();
     console.log(`✅ Conexión a la base de datos establecida (${sequelize.getDialect()})`);
 
-    await sequelize.sync({ alter: true });
+    if (process.env.VERCEL !== '1') {
+  await sequelize.sync({ alter: true });
+}
     console.log('✅ Modelos sincronizados');
 
     app.listen(PORT, () => {
