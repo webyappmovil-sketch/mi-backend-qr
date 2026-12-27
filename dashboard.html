@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard – QR SaaS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="js/qrcode-generator.js"></script>
+  <script src="js/qrlocal.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: { colors: {
+        brand: { 50:'#f0fdf4',100:'#dcfce7',500:'#22c55e',600:'#16a34a',700:'#15803d',800:'#166534' }
+      }}}
+    }
+  </script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; }
+    .tab-btn.active { border-color: #16a34a; color: #16a34a; background: #f0fdf4; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center text-white font-bold text-sm">Q</div>
+        <span id="nombre-negocio" class="text-sm font-medium text-slate-700 truncate max-w-[180px]">…</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="badge-estado" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">—</span>
+        <span id="badge-plan" class="text-xs font-semibold bg-brand-100 text-brand-800 px-2.5 py-1 rounded-full">—</span>
+        <button onclick="Auth.logout()" class="text-sm text-slate-500 hover:text-red-600">Salir</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Aviso de pago: pendiente, por vencer o vencido (lo rellena qrs.js) -->
+  <div id="banner-pendiente" class="hidden bg-amber-50 border-b border-amber-200">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <p class="text-sm text-amber-900"><strong>Tu QR aún no está activo.</strong> Elige tu plan y paga para activarlo.</p>
+      <button onclick="abrirPago()" class="text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg transition whitespace-nowrap">Elegir plan y pagar →</button>
+    </div>
+  </div>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <div class="flex gap-2 mb-6 overflow-x-auto pb-1">
+      <button class="tab-btn active flex-shrink-0 px-4 py-2 rounded-lg border-2 border-transparent text-sm font-semibold" data-tab="qr" onclick="cambiarTab('qr')">📱 Mis QR</button>
+      <button class="tab-btn flex-shrink-0 px-4 py-2 rounded-lg border-2 border-transparent text-sm font-semibold text-slate-500" data-tab="clientes" onclick="cambiarTab('clientes')">👥 Clientes</button>
+      <button class="tab-btn flex-shrink-0 px-4 py-2 rounded-lg border-2 border-transparent text-sm font-semibold text-slate-500" data-tab="metricas" onclick="cambiarTab('metricas')">📊 Métricas</button>
+    </div>
+
+    <!-- TAB QR -->
+    <section id="tab-qr" class="tab-content">
+      <div id="qr-panel"><p class="text-slate-400 text-center py-10">Cargando tus QR…</p></div>
+    </section>
+
+    <!-- TAB CLIENTES -->
+    <section id="tab-clientes" class="tab-content hidden">
+      <div id="panel-participantes"></div>
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div class="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100">
+          <h2 class="font-bold text-lg">Contactos de WhatsApp</h2>
+          <button onclick="exportarCSV()" class="text-sm font-semibold bg-brand-50 text-brand-700 hover:bg-brand-100 px-4 py-2 rounded-lg">📥 Exportar CSV</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-50 text-slate-500 text-left">
+              <tr>
+                <th class="px-5 py-3 font-medium">Nombre</th>
+                <th class="px-5 py-3 font-medium">Teléfono</th>
+                <th class="px-5 py-3 font-medium">Última interacción</th>
+                <th class="px-5 py-3 font-medium">Veces</th>
+              </tr>
+            </thead>
+            <tbody id="tabla-clientes" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+        <p id="clientes-vacio" class="hidden p-8 text-center text-slate-400 text-sm">Aquí aparecerán los contactos que escriban a tu WhatsApp cuando se conecte el bot (próximamente). Quien rellena la ruleta está arriba, en «Participantes».</p>
+      </div>
+    </section>
+
+    <!-- TAB MÉTRICAS -->
+    <section id="tab-metricas" class="tab-content hidden">
+      <div class="grid sm:grid-cols-3 gap-4 mb-6">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5">
+          <p class="text-sm text-slate-500">Escaneos hoy</p>
+          <p id="metric-escaneos" class="text-3xl font-extrabold mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5">
+          <p class="text-sm text-slate-500">Escaneos este mes</p>
+          <p id="metric-periodo" class="text-3xl font-extrabold mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5">
+          <p class="text-sm text-slate-500">Clientes capturados</p>
+          <p id="metric-clientes" class="text-3xl font-extrabold mt-1">0</p>
+          <p class="text-xs text-slate-400 mt-1">Personas que rellenaron el formulario</p>
+        </div>
+      </div>
+      <div class="flex gap-2 mb-4">
+        <button type="button" id="btn-7d" onclick="cargarMetricas('7d')" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-600 text-white">7 días</button>
+        <button type="button" id="btn-30d" onclick="cargarMetricas('30d')" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600">30 días</button>
+      </div>
+      <div class="grid lg:grid-cols-2 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5">
+          <h3 class="font-bold mb-4">Escaneos por día</h3>
+          <canvas id="chart-escaneos" height="200"></canvas>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5">
+          <h3 class="font-bold mb-4">Escaneos por hora</h3>
+          <canvas id="chart-horas" height="200"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal de pago: el negocio te escribe por WhatsApp y tú activas su plan -->
+  <div id="modal-pago" class="fixed inset-0 bg-black/40 z-50 hidden items-start sm:items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl w-full max-w-lg p-6 shadow-xl relative my-4">
+      <button onclick="cerrarPago()" class="absolute top-4 right-5 text-slate-400 text-2xl" aria-label="Cerrar">&times;</button>
+      <h2 id="pago-titulo" class="text-xl font-bold mb-1">Elige tu plan</h2>
+      <p id="pago-sub" class="text-sm text-slate-500 mb-4"></p>
+      <div id="pago-contenido"><p class="text-slate-400 text-center py-8">Cargando…</p></div>
+    </div>
+  </div>
+<script src="js/app.js"></script>
+  <script src="js/qrs.js"></script>
+  <script>
+       let user = Auth.requireAuth('negocio');
+    if (user.estado === 'Suspendido') {
+      Auth.logout();
+      location.replace('login.html');
+    }
+    let qrId = user?.qrId || null;
+    let chartInstance = null;
+    let contactosCache = [];
+
+    // UI inicial
+    document.getElementById('nombre-negocio').textContent = user.nombre || user.email;
+    document.getElementById('badge-plan').textContent = ({ Starter: 'Básico', Pro: 'Comercial', Business: 'Premium' })[user.plan] || user.plan || 'Básico';
+    actualizarBadgeEstado(user.estado);
+
+    // estado: Activo | Pendiente_Impresion (= pendiente de pago) | Suspendido · estadoPago: activo | pendiente | vencido | suspendido
+    function actualizarBadgeEstado(estado, estadoPago) {
+      const el = document.getElementById('badge-estado');
+      const banner = document.getElementById('banner-pendiente');
+      const map = {
+        Activo: ['Activo', 'bg-green-100 text-green-800'],
+        Vencido: ['Vencido', 'bg-red-100 text-red-800'],
+        Suspendido: ['Suspendido', 'bg-red-100 text-red-800'],
+        Pendiente_Impresion: ['Pendiente de pago', 'bg-amber-100 text-amber-800']
+      };
+      const clave = estadoPago === 'vencido' ? 'Vencido' : estado;
+      const [label, cls] = map[clave] || ['—', 'bg-slate-100 text-slate-600'];
+      el.textContent = label;
+      el.className = 'text-xs font-semibold px-2.5 py-1 rounded-full ' + cls;
+      // Antes de cargar los datos del plan, mostramos el aviso solo si está pendiente (qrs.js lo detalla después)
+      if (estadoPago === undefined) banner.classList.toggle('hidden', estado !== 'Pendiente_Impresion');
+    }
+
+    function cambiarTab(id) {
+      document.querySelectorAll('.tab-content').forEach(e => e.classList.add('hidden'));
+      document.querySelectorAll('.tab-btn').forEach(e => e.classList.remove('active'));
+      document.getElementById('tab-' + id).classList.remove('hidden');
+      document.querySelector(`[data-tab="${id}"]`).classList.add('active');
+      if (id === 'qr') QRS.cargar();
+      if (id === 'clientes') { cargarClientes(); QRS.cargarParticipantes(); }
+      if (id === 'metricas') cargarMetricas();
+    }
+
+    /* ───────── Pago del plan: "Activar por WhatsApp" ───────── */
+    let pagoInfo = null, planPago = null;
+    const escPago = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const eurosPago = c => (c / 100).toLocaleString('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €';
+    const fechaPago = iso => new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'long' });
+
+    async function abrirPago(preferido) {
+      const m = document.getElementById('modal-pago');
+      m.classList.remove('hidden'); m.classList.add('flex');
+      document.getElementById('pago-contenido').innerHTML = '<p class="text-slate-400 text-center py-8">Cargando…</p>';
+      try { pagoInfo = await API.request('/api/negocio/pago'); }
+      catch (e) { toast(e.message, 'error'); return cerrarPago(); }
+      planPago = preferido || pagoInfo.plan;
+      renderPago();
+    }
+    // Desde los avisos de "tu plan no permite esto": propone el plan superior
+    function abrirMejora() {
+      const actual = (Auth.getUser() || user).plan;
+      abrirPago(actual === 'Starter' ? 'Pro' : actual === 'Pro' ? 'Business' : actual);
+    }
+    function cerrarPago() {
+      const m = document.getElementById('modal-pago');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    function elegirPlanPago(id) { planPago = id; renderPago(); }
+
+    function renderPago() {
+      const I = pagoInfo, e = I.estado_pago.estado, activo = e === 'activo';
+      document.getElementById('pago-titulo').textContent = activo ? 'Tu plan y tus pagos' : (e === 'vencido' ? 'Renueva tu plan' : 'Elige tu plan y activa tu QR');
+      document.getElementById('pago-sub').textContent = activo && I.estado_pago.vence ? `Plan ${I.nombre_plan} activo hasta el ${fechaPago(I.estado_pago.vence)}.` : (e === 'vencido' ? 'Tu plan venció y tus QR están bloqueados hasta que renueves.' : 'Pagas por meses, sin permanencia.');
+      const plan = I.planes.find(p => p.id === planPago) || I.planes[0];
+      const cards = I.planes.map(p => `
+        <label class="flex items-center gap-3 p-3 border-2 rounded-xl cursor-pointer ${p.id === plan.id ? 'border-green-500 bg-green-50' : 'border-slate-200 hover:border-green-300'}">
+          <input type="radio" name="plan-pago" value="${escPago(p.id)}" ${p.id === plan.id ? 'checked' : ''} onchange="elegirPlanPago('${escPago(p.id)}')" class="accent-green-600">
+          <div class="flex-1">
+            <p class="font-semibold">${escPago(p.nombre)}${p.id === I.plan && activo ? ' <span class="text-xs font-normal text-green-700">(tu plan)</span>' : ''}</p>
+            <p class="text-xs text-slate-500">${p.max_qr} ${p.max_qr === 1 ? 'QR' : 'QR'}${p.max_agentes ? ` · ${p.max_agentes} agentes comerciales` : ''}</p>
+          </div>
+          <span class="font-bold text-green-700">${eurosPago(p.precio_centimos)}<span class="text-xs font-normal text-slate-500">/mes</span></span>
+        </label>`).join('');
+
+      let accion;
+      if (!I.whatsapp_cobro) {
+        accion = `<div class="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">El cobro por WhatsApp todavía no está configurado. Contacta con el administrador de la plataforma.</div>`;
+      } else {
+        const sp = I.solicitud_pendiente && I.planes.find(p => p.id === I.solicitud_pendiente.plan);
+        accion = `
+          ${sp ? `<div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-900 mb-3"><strong>Solicitud abierta del plan ${escPago(sp.nombre)}.</strong> Te responderemos por WhatsApp con las formas de pago. Si has cambiado de plan, pulsa el botón de nuevo.</div>` : ''}
+          ${I.ultima_rechazada ? `<div class="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-800 mb-3"><strong>No hemos podido confirmar tu último pago:</strong> ${escPago(I.ultima_rechazada.motivo)}</div>` : ''}
+          <ol class="text-sm text-slate-600 space-y-1 mb-3 list-decimal pl-5">
+            <li>Pulsa <strong>Activar por WhatsApp</strong>: se abre un chat con tu mensaje ya escrito.</li>
+            <li>Te respondemos con las formas de pago del plan <strong>${escPago(plan.nombre)}</strong> (${eurosPago(plan.precio_centimos)}/mes).</li>
+            <li>Cuando pagues, activamos tu plan y te avisamos por el mismo chat.</li>
+          </ol>
+          <a id="btn-whatsapp" href="https://wa.me/${escPago(I.whatsapp_cobro)}?text=${encodeURIComponent(plan.mensaje)}" target="_blank" rel="noopener noreferrer" onclick="registrarSolicitud()" class="block text-center w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-3 rounded-xl mb-3">💬 Activar por WhatsApp · ${eurosPago(plan.precio_centimos)}/mes</a>
+          <p class="text-xs text-slate-500">Tu referencia: <strong class="font-mono">${escPago(I.referencia)}</strong></p>`;
+      }
+      document.getElementById('pago-contenido').innerHTML = `
+        <div class="space-y-2 mb-4">${cards}</div>
+        <p class="text-xs text-slate-500 mb-4">${escPago(I.nota)}</p>
+        ${accion}`;
+    }
+
+    // Al pulsar el enlace de WhatsApp: se deja la solicitud en el panel del administrador (el enlace se abre solo)
+    function registrarSolicitud() {
+      API.request('/api/negocio/pago/solicitud', { method: 'POST', body: JSON.stringify({ plan: planPago }), keepalive: true })
+        .then(() => API.request('/api/negocio/pago'))
+        .then(info => { pagoInfo = info; renderPago(); })
+        .catch(() => {});
+    }
+
+    // Clientes
+    async function cargarClientes() {
+      try {
+        const data = await API.getContactos();
+        contactosCache = data.contactos || [];
+        const tbody = document.getElementById('tabla-clientes');
+        const vacio = document.getElementById('clientes-vacio');
+        if (!contactosCache.length) {
+          tbody.innerHTML = '';
+          vacio.classList.remove('hidden');
+          return;
+        }
+        vacio.classList.add('hidden');
+        tbody.innerHTML = contactosCache.map(c => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-5 py-3 font-medium">${escPago(c.nombre_perfil_whatsapp || '—')}</td>
+            <td class="px-5 py-3 text-slate-600">${escPago(c.telefono_cliente)}</td>
+            <td class="px-5 py-3 text-slate-500">${formatFecha(c.ultima_interaccion)}</td>
+            <td class="px-5 py-3">${c.veces_interactuado}</td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    function exportarCSV() {
+      if (!contactosCache.length) return toast('No hay contactos', 'error');
+      const header = 'Nombre,Telefono,Ultima Interaccion,Veces\n';
+      const rows = contactosCache.map(c =>
+        `"${c.nombre_perfil_whatsapp || ''}","${c.telefono_cliente}","${c.ultima_interaccion}",${c.veces_interactuado}`
+      ).join('\n');
+      const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `clientes-${user.nombre || 'negocio'}.csv`;
+      a.click();
+    }
+
+    // Métricas (backend: por_dia + por_hora)
+    let chartHoras = null;
+    async function cargarMetricas(periodo = '7d') {
+      try {
+        document.getElementById('btn-7d').className = periodo === '7d'
+          ? 'text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-600 text-white'
+          : 'text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600';
+        document.getElementById('btn-30d').className = periodo === '30d'
+          ? 'text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-600 text-white'
+          : 'text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600';
+
+        const data = await API.request('/api/negocio/metricas?periodo=' + periodo);
+        document.getElementById('metric-escaneos').textContent = data.escaneos_hoy ?? 0;
+        document.getElementById('metric-periodo').textContent = data.escaneos_mes ?? 0;
+        document.getElementById('metric-clientes').textContent = data.total_clientes;
+
+        const labelsDia = (data.por_dia || []).map(d => d.label);
+        const valuesDia = (data.por_dia || []).map(d => d.total);
+        const labelsHora = (data.por_hora || []).map(h => h.hora + 'h');
+        const valuesHora = (data.por_hora || []).map(h => h.total);
+
+        const ctx = document.getElementById('chart-escaneos');
+        if (chartInstance) chartInstance.destroy();
+        chartInstance = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: labelsDia.length ? labelsDia : ['—'],
+            datasets: [{
+              label: 'Escaneos',
+              data: valuesDia.length ? valuesDia : [0],
+              backgroundColor: '#22c55e',
+              borderRadius: 6,
+              barThickness: labelsDia.length > 14 ? 12 : 28
+            }]
+          },
+          options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: '#f1f5f9' } },
+              x: { grid: { display: false } }
+            }
+          }
+        });
+
+        const ctxH = document.getElementById('chart-horas');
+        if (chartHoras) chartHoras.destroy();
+        chartHoras = new Chart(ctxH, {
+          type: 'line',
+          data: {
+            labels: labelsHora,
+            datasets: [{
+              label: 'Escaneos',
+              data: valuesHora,
+              borderColor: '#16a34a',
+              backgroundColor: 'rgba(34,197,94,0.15)',
+              fill: true,
+              tension: 0.3,
+              pointRadius: 2
+            }]
+          },
+          options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: '#f1f5f9' } },
+              x: { grid: { display: false }, ticks: { maxTicksLimit: 12 } }
+            }
+          }
+        });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    // Init
+    QRS.cargar();
+  </script>
+</body>
+</html>

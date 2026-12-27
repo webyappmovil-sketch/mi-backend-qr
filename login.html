@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login / Registro – QR SaaS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: { colors: {
+        brand: { 50:'#f0fdf4',100:'#dcfce7',500:'#22c55e',600:'#16a34a',700:'#15803d' }
+      }}}
+    }
+  </script>
+</head>
+<body class="bg-slate-50 min-h-screen flex items-center justify-center p-4">
+
+  <div class="w-full max-w-md">
+    <div class="text-center mb-8">
+      <div class="w-12 h-12 rounded-xl bg-brand-600 flex items-center justify-center text-white font-bold text-xl mx-auto mb-3">Q</div>
+      <h1 class="text-2xl font-bold text-slate-900">QR SaaS</h1>
+      <p class="text-sm text-slate-500 mt-1">Acceso a tu cuenta</p>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+      <!-- Tabs Login / Registro -->
+      <div class="flex gap-2 mb-6">
+        <button id="tab-login" onclick="setMode('login')" class="flex-1 py-2 text-sm font-semibold rounded-lg bg-brand-50 text-brand-700 border-2 border-brand-500">Iniciar sesión</button>
+        <button id="tab-registro" onclick="setMode('registro')" class="flex-1 py-2 text-sm font-semibold rounded-lg text-slate-500 border-2 border-transparent hover:bg-slate-50">Registrarse</button>
+      </div>
+      <button type="button" onclick="setMode('vendedor')" class="w-full mb-4 text-sm text-slate-500 hover:text-green-700">¿Eres vendedor? Crea tu clave</button>
+      <p id="aviso-codigo" class="hidden mb-4 text-sm text-green-700 bg-green-50 rounded-lg px-3 py-2"></p>
+      <form id="form-auth" onsubmit="handleAuth(event)" class="space-y-4">
+        <div id="campo-nombre" class="hidden">
+                    <label id="label-nombre" class="block text-sm font-medium mb-1">Nombre del local</label>
+          <input type="text" id="input-nombre" class="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="Mi Restaurante S.L.">
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">Email</label>
+          <input type="email" id="input-email" required class="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="tu@email.com">
+        </div>
+                <div>
+          <label class="block text-sm font-medium mb-1">Contraseña</label>
+          <div class="relative">
+            <input type="password" id="input-password" required minlength="6" class="w-full border border-slate-200 rounded-lg px-3 py-2.5 pr-12 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="••••••••">
+            <button type="button" onclick="verClave('input-password', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-semibold">ver</button>
+          </div>
+        </div>
+        <div id="campo-repetir" class="hidden">
+          <label class="block text-sm font-medium mb-1">Repetir contraseña</label>
+          <div class="relative">
+            <input type="password" id="input-password2" minlength="6" class="w-full border border-slate-200 rounded-lg px-3 py-2.5 pr-12 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="••••••••">
+            <button type="button" onclick="verClave('input-password2', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-semibold">ver</button>
+          </div>
+        </div>
+        <div id="campo-telefono" class="hidden">
+          <label class="block text-sm font-medium mb-1">WhatsApp comercial (sin +)</label>
+          <input type="text" id="input-telefono" class="w-full border border-slate-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="34600111222">
+        </div>
+        <p id="auth-error" class="hidden text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2"></p>
+        <button type="submit" id="btn-auth" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 rounded-xl transition">Continuar</button>
+      </form>
+
+      <p class="text-xs text-slate-400 mt-5 text-center leading-relaxed">
+        Demo negocio: <strong>terraza@ejemplo.com</strong> / <strong>Negocio123!</strong><br>
+        Admin: <strong>admin@qrsas.es</strong> / <strong>Admin123!</strong>
+      </p>
+    </div>
+
+    <p class="text-center mt-6">
+      <a href="index.html" class="text-sm text-slate-500 hover:text-brand-600">← Volver al inicio</a>
+    </p>
+  </div>
+
+  <script>
+       const API_BASE_OVERRIDE = 'https://plataforma-qr-backend.onrender.com';
+    const API_BASE = (
+      location.hostname === 'localhost' || location.protocol === 'file:'
+        ? 'http://localhost:3000'
+        : API_BASE_OVERRIDE
+    );
+
+    const Auth = {
+      login(data) {
+        sessionStorage.setItem('qr_saas_token', data.token);
+        sessionStorage.setItem('qr_saas_user', JSON.stringify(data.user));
+      },
+      getUser() {
+        try { return JSON.parse(sessionStorage.getItem('qr_saas_user')); } catch { return null; }
+      },
+      isLoggedIn() {
+        return !!(sessionStorage.getItem('qr_saas_token') && this.getUser());
+      }
+    };
+
+    if (Auth.isLoggedIn()) {
+      const u = Auth.getUser();
+           irPanel(u);
+    }
+
+        let mode = 'login';
+    const codigoInvitacion = (new URLSearchParams(location.search).get('v') || '').trim().toUpperCase();
+    const planElegido = new URLSearchParams(location.search).get('plan') || 'Starter';
+    function irPanel(user) {
+      if (user.role === 'admin') location.href = 'admin.html';
+      else if (user.role === 'vendedor') location.href = 'vendedor.html';
+      else location.href = 'dashboard.html';
+    }
+    function verClave(id, btn) {
+      const input = document.getElementById(id);
+      const mostrar = input.type === 'password';
+      input.type = mostrar ? 'text' : 'password';
+      btn.textContent = mostrar ? 'ocultar' : 'ver';
+    }
+    function setMode(m) {
+      mode = m;
+            const esVendedor = m === 'vendedor';
+      const mostrarDatos = m === 'registro' || esVendedor;
+      document.getElementById('label-nombre').textContent = esVendedor ? 'Nombre del vendedor' : 'Nombre del local';
+      document.getElementById('input-nombre').placeholder = esVendedor ? 'Tu nombre' : 'Mi Restaurante S.L.';
+            const isReg = mostrarDatos;
+      document.getElementById('campo-nombre').classList.toggle('hidden', !isReg);
+      document.getElementById('campo-telefono').classList.toggle('hidden', !isReg);
+            document.getElementById('campo-repetir').classList.toggle('hidden', !isReg);
+      document.getElementById('input-password2').required = isReg;
+      document.getElementById('tab-login').className = isReg
+        ? 'flex-1 py-2 text-sm font-semibold rounded-lg text-slate-500 border-2 border-transparent hover:bg-slate-50'
+        : 'flex-1 py-2 text-sm font-semibold rounded-lg bg-brand-50 text-brand-700 border-2 border-brand-500';
+      document.getElementById('tab-registro').className = isReg
+        ? 'flex-1 py-2 text-sm font-semibold rounded-lg bg-brand-50 text-brand-700 border-2 border-brand-500'
+        : 'flex-1 py-2 text-sm font-semibold rounded-lg text-slate-500 border-2 border-transparent hover:bg-slate-50';
+      document.getElementById('auth-error').classList.add('hidden');
+    }
+
+    async function handleAuth(e) {
+      e.preventDefault();
+      const email = document.getElementById('input-email').value.trim();
+      const password = document.getElementById('input-password').value;
+      const errEl = document.getElementById('auth-error');
+      const btn = document.getElementById('btn-auth');
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'Espera…';
+
+      try {
+        let body, path;
+                if (mode === 'registro' || mode === 'vendedor') {
+          const nombre = document.getElementById('input-nombre').value.trim();
+          const telefono = document.getElementById('input-telefono').value.trim();
+          if (!nombre || !telefono) throw new Error('Completa nombre y teléfono');
+          const password2 = document.getElementById('input-password2').value;
+          if (password !== password2) throw new Error('Las contraseñas no coinciden');
+          if (mode === 'vendedor') {
+            path = '/api/auth/registro-vendedor';
+            body = { nombre, email, password, telefono };
+          } else {
+            path = '/api/auth/registro';
+                        body = { nombre_empresa: nombre, email, password, telefono_whatsapp: telefono, codigo_vendedor: codigoInvitacion, plan: planElegido };
+          }
+        } else {
+          path = '/api/auth/login';
+          body = { email, password };
+        }
+
+        const res = await fetch(API_BASE + path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error de autenticación');
+
+        Auth.login(data);
+                irPanel(data.user);
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'Continuar';
+      }
+    }
+            if (codigoInvitacion) {
+      fetch(API_BASE + '/api/auth/enlace/' + encodeURIComponent(codigoInvitacion))
+        .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
+        .then(function (res) {
+          const aviso = document.getElementById('aviso-codigo');
+          if (!res.ok) {
+            aviso.textContent = res.data.error || 'Enlace no válido';
+            aviso.classList.remove('hidden');
+            return;
+          }
+          if (res.data.modo === 'vendedor') {
+            setMode('vendedor');
+            if (res.data.nombre) document.getElementById('input-nombre').value = res.data.nombre;
+            if (res.data.email) {
+              const input = document.getElementById('input-email');
+              input.value = res.data.email;
+              input.readOnly = true;
+            }
+            aviso.textContent = 'Crea tu contraseña. Cuando termines, envía este mismo enlace a tus negocios.';
+            aviso.classList.remove('hidden');
+          } else {
+            setMode('registro');
+            aviso.textContent = codigoInvitacion === 'DIRECTO'
+              ? 'Registro de venta directa del administrador.'
+              : 'Registro del local. Quedará asignado a tu vendedor.';
+            aviso.classList.remove('hidden');
+          }
+        });
+    }
+     // Planes: Starter = Starter, Pro = Business, Business = Premium (precios sin IVA, sin impresión)
+     if (new URLSearchParams(location.search).has('plan')) {
+      setMode('registro');
+      const PLANES_INFO = { Starter: ['Starter', '29,99'], Pro: ['Business', '59,99'], Business: ['Premium', '99,99'] };
+      const info = PLANES_INFO[planElegido] || PLANES_INFO.Starter;
+      const avisoPlan = document.getElementById('aviso-codigo');
+      avisoPlan.textContent = `Plan ${info[0]}: ${info[1]} € al mes (no incluye IVA ni la impresión de los QR). Al registrarte nos escribes por WhatsApp y activamos tu plan.`;
+      avisoPlan.classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>

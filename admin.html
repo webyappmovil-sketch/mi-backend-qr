@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Super Admin – QR SaaS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: { colors: {
+        brand: { 50:'#f0fdf4',100:'#dcfce7',500:'#22c55e',600:'#16a34a',700:'#15803d' }
+      }}}
+    }
+  </script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; }
+    .tab-btn.active { border-color: #16a34a; color: #16a34a; background: #f0fdf4; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <header class="bg-slate-900 text-white sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-brand-500 flex items-center justify-center text-white font-bold text-sm">Q</div>
+        <span class="font-bold">QR SaaS</span>
+        <span class="text-slate-500 mx-1">|</span>
+        <span class="text-sm text-slate-300">Super Admin</span>
+      </div>
+      <button onclick="Auth.logout()" class="text-sm text-slate-400 hover:text-white">Salir</button>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <div class="grid sm:grid-cols-3 gap-4 mb-8">
+      <div class="bg-white rounded-2xl border border-slate-200 p-5">
+        <p class="text-sm text-slate-500">Ingresos mensuales de planes vigentes</p>
+        <p class="text-3xl font-extrabold mt-1" id="m-mrr">—</p>
+        <p class="text-xs text-slate-400 mt-1">Suma de los planes al día de pago. Sin IVA.</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-5">
+        <p class="text-sm text-slate-500">Negocios activos</p>
+        <p class="text-3xl font-extrabold mt-1" id="m-activos">—</p>
+      </div>
+      <button type="button" onclick="cambiarTab('pagos')" class="text-left bg-white rounded-2xl border border-slate-200 p-5 hover:border-amber-400">
+        <p class="text-sm text-slate-500">Pagos por confirmar</p>
+        <p class="text-3xl font-extrabold text-amber-600 mt-1" id="m-porconfirmar">—</p>
+        <p class="text-xs text-slate-400 mt-1">Pulsa para revisarlos</p>
+      </button>
+    </div>
+
+    <div class="flex gap-2 mb-6 overflow-x-auto pb-1">
+      <button class="tab-btn active flex-shrink-0 px-4 py-2 rounded-lg border-2 border-transparent text-sm font-semibold" data-tab="negocios" onclick="cambiarTab('negocios')">🏢 Negocios</button>
+          <button class="tab-btn flex-shrink-0 px-4 py-2 rounded-lg border-2 border-transparent text-sm font-semibold text-slate-500" data-tab="vendedores" onclick="cambiarTab('vendedores')">Vendedores</button>
+      <button class="tab-btn flex-shrink-0 px-4 py-2 rounded-lg border-2 border-transparent text-sm font-semibold text-slate-500" data-tab="pagos" onclick="cambiarTab('pagos')">💰 Pagos</button>
+    </div>
+
+    <section id="tab-negocios" class="tab-content">
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div class="p-5 border-b border-slate-100">
+          <h2 class="font-bold text-lg">Suscripciones y control</h2>
+          <p class="text-sm text-slate-500">Activar o suspender cuentas manualmente</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-50 text-slate-500 text-left">
+              <tr>
+                <th class="px-5 py-3 font-medium">Negocio</th>
+                <th class="px-5 py-3 font-medium">Email</th>
+                                <th class="px-5 py-3 font-medium">Vendedor</th>
+                <th class="px-5 py-3 font-medium">Plan</th>
+                                <th class="px-5 py-3 font-medium">Pagado</th>
+                                <th class="px-5 py-3 font-medium">Estado</th>
+                <th class="px-5 py-3 font-medium">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="tabla-negocios" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+      <details class="mt-8 bg-white border border-red-200 rounded-2xl p-5" ontoggle="if (this.open) cargarLimpieza()">
+        <summary class="font-semibold text-red-700 cursor-pointer">Zona peligrosa: borrar los datos de prueba</summary>
+        <div id="limpieza-contenido" class="mt-3 text-sm text-slate-500">Cargando…</div>
+      </details>
+    </section>
+    <section id="tab-vendedores" class="tab-content hidden">
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 mb-6">
+        <h2 class="font-bold text-lg">Tu enlace de venta directa</h2>
+        <p class="text-sm text-slate-500 mb-3">Los negocios que entren por aquí, o sin enlace, quedan a tu nombre.</p>
+        <div class="flex gap-2">
+          <input id="enlace-admin" readonly class="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50" value="https://plataforma-qr-backend.onrender.com/login.html?v=DIRECTO">
+          <button type="button" onclick="copiarTexto('enlace-admin')" class="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold">Copiar</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 mb-6">
+        <h2 class="font-bold text-lg mb-4">Registrar vendedor</h2>
+        <form id="form-vendedor" onsubmit="crearVendedor(event)" class="grid sm:grid-cols-4 gap-3">
+          <input id="vend-nombre" required placeholder="Nombre" class="border border-slate-200 rounded-lg px-3 py-2 text-sm">
+          <input id="vend-email" type="email" required placeholder="Correo" class="border border-slate-200 rounded-lg px-3 py-2 text-sm">
+          <input id="vend-telefono" required placeholder="Teléfono" class="border border-slate-200 rounded-lg px-3 py-2 text-sm">
+          <button class="bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg px-3 py-2 text-sm">Crear</button>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-50 text-slate-500 text-left">
+              <tr>
+                <th class="px-5 py-3 font-medium">Vendedor</th>
+                <th class="px-5 py-3 font-medium">Correo</th>
+                <th class="px-5 py-3 font-medium">Teléfono</th>
+                <th class="px-5 py-3 font-medium">Enlace para sus clientes</th>
+                <th class="px-5 py-3 font-medium">Estado</th>
+                <th class="px-5 py-3 font-medium">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="tabla-vendedores" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-pagos" class="tab-content hidden">
+      <div id="panel-solicitudes" class="mb-6"></div>
+      <div class="grid sm:grid-cols-3 gap-4 mb-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5"><p class="text-sm text-slate-500">Cobrado en total</p><p id="p-total" class="text-3xl font-extrabold mt-1">0,00 €</p></div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5"><p class="text-sm text-slate-500">Cobrado este mes</p><p id="p-mes" class="text-3xl font-extrabold mt-1 text-green-700">0,00 €</p></div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5"><p class="text-sm text-slate-500">Pagos registrados</p><p id="p-num" class="text-3xl font-extrabold mt-1">0</p><p id="p-desglose" class="text-xs text-slate-400 mt-1"></p></div>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div class="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100">
+          <div>
+            <h2 class="font-bold text-lg">Pagos recibidos</h2>
+            <p class="text-xs text-slate-400">Dinero realmente cobrado por Stripe. Los pagos de suscripción anteriores a esta función no están aquí: consúltalos en Stripe.</p>
+          </div>
+          <div class="flex gap-2">
+            <input id="buscar-pagos" oninput="pintarPagos()" placeholder="Buscar negocio, email o contacto" class="border border-slate-200 rounded-lg px-3 py-2 text-sm w-60">
+            <button onclick="exportarPagos()" class="text-sm font-semibold bg-green-50 text-green-700 hover:bg-green-100 px-4 py-2 rounded-lg whitespace-nowrap">📥 Exportar CSV</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-50 text-slate-500 text-left"><tr>
+              <th class="px-4 py-3 font-medium">Fecha</th><th class="px-4 py-3 font-medium">Negocio</th><th class="px-4 py-3 font-medium">Concepto</th>
+              <th class="px-4 py-3 font-medium text-right">Importe</th><th class="px-4 py-3 font-medium">Contacto</th><th class="px-4 py-3 font-medium">Vendedor</th>
+            </tr></thead>
+            <tbody id="tabla-pagos" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal-qr" class="fixed inset-0 bg-black/40 z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-sm p-6 shadow-xl relative text-center">
+      <button onclick="cerrarModalQR()" class="absolute top-4 right-4 text-slate-400 text-xl">&times;</button>
+      <h3 class="font-bold text-lg mb-4">QR para imprenta</h3>
+      <canvas id="admin-qr-canvas" class="mx-auto"></canvas>
+      <p id="admin-qr-info" class="text-xs text-slate-400 mt-3"></p>
+      <button onclick="descargarQRAdmin()" class="mt-4 w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-xl text-sm">
+        Descargar PNG HD
+      </button>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+  <script>
+    Auth.requireAuth('admin');
+    let currentQrId = null;
+
+    function cambiarTab(id) {
+      document.querySelectorAll('.tab-content').forEach(e => e.classList.add('hidden'));
+      document.querySelectorAll('.tab-btn').forEach(e => e.classList.remove('active'));
+      document.getElementById('tab-' + id).classList.remove('hidden');
+      document.querySelector(`[data-tab="${id}"]`).classList.add('active');
+            if (id === 'vendedores') cargarVendedores();
+      if (id === 'pagos') { cargarSolicitudes(); cargarPagos(); }
+    }
+
+    /* ───────── Pagos ───────── */
+    let listaPagos = [];
+    const escP = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const euros = c => (Number(c || 0) / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+    const conceptoPago = p => p.tipo === 'Impresion' ? 'Impresión ' + (p.material || '')
+      : (p.tipo === 'Renovacion' ? 'Renovación ' : 'Suscripción ') + 'plan ' + (p.plan || '');
+    const fechaPago = iso => new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short' });
+
+    async function cargarPagos() {
+      try {
+        const d = await API.request('/api/admin/pagos');
+        listaPagos = d.pagos || [];
+        const r = d.resumen || {};
+        document.getElementById('p-total').textContent = euros(r.total_centimos);
+        document.getElementById('p-mes').textContent = euros(r.mes_centimos);
+        document.getElementById('p-num').textContent = r.num_pagos || 0;
+        const t = r.por_tipo || {};
+        document.getElementById('p-desglose').textContent =
+          `Suscripciones ${euros(t.Suscripcion)} · Renovaciones ${euros(t.Renovacion)} · Impresiones ${euros(t.Impresion)}`;
+        pintarPagos();
+      } catch (err) { toast(err.message, 'error'); }
+    }
+
+    function pintarPagos() {
+      const q = (document.getElementById('buscar-pagos').value || '').toLowerCase().trim();
+      const filas = listaPagos.filter(p => !q || [p.negocio, p.negocio_email, p.pagador_nombre, p.pagador_email, p.pagador_telefono, conceptoPago(p), p.vendedor].join(' ').toLowerCase().includes(q));
+      document.getElementById('tabla-pagos').innerHTML = filas.map(p => `<tr class="hover:bg-slate-50">
+        <td class="px-4 py-3 text-slate-500 whitespace-nowrap">${escP(fechaPago(p.fecha))}</td>
+        <td class="px-4 py-3"><p class="font-medium">${escP(p.negocio)}</p><p class="text-xs text-slate-400">${escP(p.pagador_email || p.negocio_email || '')}</p></td>
+        <td class="px-4 py-3">${escP(conceptoPago(p))}</td>
+        <td class="px-4 py-3 text-right font-semibold whitespace-nowrap">${escP(euros(p.importe_centimos))}</td>
+        <td class="px-4 py-3 text-slate-600">${escP(p.pagador_nombre || '—')}${p.pagador_telefono ? '<p class="text-xs text-slate-400">' + escP(p.pagador_telefono) + '</p>' : ''}</td>
+        <td class="px-4 py-3 text-slate-600">${escP(p.vendedor || 'Directo')}</td>
+      </tr>`).join('') || '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Aún no hay pagos registrados.</td></tr>';
+    }
+
+    // CSV seguro: comillas escapadas y sin fórmulas ejecutables al abrir en Excel
+    function celdaCsv(v) {
+      let s = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    function exportarPagos() {
+      if (!listaPagos.length) return toast('No hay pagos', 'error');
+      const filas = [['Fecha', 'Negocio', 'Email', 'Concepto', 'Importe (EUR)', 'Contacto', 'Teléfono', 'Vendedor']].concat(
+        listaPagos.map(p => [fechaPago(p.fecha), p.negocio, p.pagador_email || p.negocio_email || '', conceptoPago(p),
+          (p.importe_centimos / 100).toFixed(2).replace('.', ','), p.pagador_nombre || '', p.pagador_telefono || '', p.vendedor || 'Directo']));
+      const csv = '\ufeff' + filas.map(f => f.map(celdaCsv).join(';')).join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = 'pagos.csv'; a.click();
+    }
+
+    /* ───────── WhatsApp a los negocios: mensajes ya escritos ───────── */
+    let cfgCobro = null;
+    async function asegurarConfigCobro() {
+      if (cfgCobro) return;
+      try { cfgCobro = await API.request('/api/admin/config-cobro'); } catch (e) { cfgCobro = { instrucciones_pago: 'Te indico ahora cómo puedes pagar.', panel_url: location.origin + '/dashboard.html' }; }
+    }
+    const eurosWa = c => (Number(c) / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+    const fechaWa = iso => new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'long', year: 'numeric' });
+    const enlaceWa = (telefono, texto) => 'https://wa.me/' + String(telefono || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(texto);
+    function msgInstrucciones(plan, centimos, referencia) {
+      return `¡Hola! Gracias por elegir el plan *${plan}* 🙌\nImporte: ${eurosWa(centimos)} al mes (no incluye IVA)\n\n${cfgCobro.instrucciones_pago}\n\nCuando lo hagas, envíame el comprobante o dime con qué nombre pagaste.\nReferencia: ${referencia}\nActivo tu plan en cuanto lo vea.`;
+    }
+    function msgConfirmacion(plan, vence) {
+      return `✅ ¡Listo! Tu plan *${plan}* está activo hasta el *${fechaWa(vence)}*.\nYa puedes crear tus QR: ${cfgCobro.panel_url}\nPara que no se bloqueen, renueva antes de esa fecha.`;
+    }
+    function msgRenovacion(plan, vence, vencido, centimos, referencia) {
+      return `Hola, tu plan *${plan}* ${vencido ? 'venció el' : 'vence el'} *${fechaWa(vence)}*. ¿Lo renovamos? ${eurosWa(centimos)}/mes (no incluye IVA).\n\n${cfgCobro.instrucciones_pago}\nReferencia: ${referencia}`;
+    }
+    const botonWa = (url, texto) => `<a href="${escP(url)}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-green-700 hover:text-green-800">💬 ${escP(texto)}</a>`;
+
+    async function cargarMetricas() {
+      try {
+        const m = await API.adminMetricas();
+        document.getElementById('m-mrr').textContent = Number(m.mrr || 0).toFixed(2).replace('.', ',') + ' €';
+        document.getElementById('m-activos').textContent = m.activos;
+        document.getElementById('m-porconfirmar').textContent = m.por_confirmar ?? 0;
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+    function textoPagado(n) {
+      if (n.pagado_eur == null) return '<span class="text-slate-400 font-normal">—</span>';
+      const euros = Number(n.pagado_eur).toFixed(2).replace('.', ',') + ' €';
+      return euros + '<span class="block text-[11px] font-normal text-slate-400">al mes</span>';
+    }
+    async function cargarNegocios() {
+      try {
+        await asegurarConfigCobro();
+        const data = await API.adminNegocios();
+        const badge = { activo: 'bg-green-100 text-green-800', vencido: 'bg-red-100 text-red-800', suspendido: 'bg-red-100 text-red-800', pendiente: 'bg-amber-100 text-amber-800' };
+        const fechaCorta = iso => new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'short' });
+        const label = n => ({
+          activo: 'Activo' + (n.vence ? ' · hasta ' + fechaCorta(n.vence) : ''),
+          vencido: 'Vencido' + (n.vence ? ' el ' + fechaCorta(n.vence) : ''),
+          suspendido: 'Suspendido',
+          pendiente: 'Pendiente de pago'
+        })[n.estado_pago] || n.estado_pago;
+        document.getElementById('tabla-negocios').innerHTML = (data.negocios || []).map(n => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-5 py-3 font-medium">${escP(n.nombre_empresa)}</td>
+            <td class="px-5 py-3 text-slate-600">${escP(n.email)}</td>
+            <td class="px-5 py-3">${escP(n.vendedor_nombre || 'Directo')}</td>
+            <td class="px-5 py-3"><span class="text-xs font-semibold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">${escP(n.nombre_plan || n.plan_actual)}</span></td>
+            <td class="px-5 py-3 font-semibold text-slate-800">${textoPagado(n)}</td>
+            <td class="px-5 py-3">
+              <span class="text-xs font-semibold px-2 py-0.5 rounded ${badge[n.estado_pago] || ''}">${escP(label(n))}</span>
+              ${n.solicitud_pendiente ? '<span class="block mt-1 text-[11px] font-semibold text-amber-700">Pago por confirmar</span>' : ''}
+            </td>
+            <td class="px-5 py-3">
+              <div class="flex gap-2 flex-wrap">
+                ${(() => {
+                  const precio = Math.round(Number(n.pagado_eur || 0) * 100), dias = n.vence ? Math.ceil((new Date(n.vence) - Date.now()) / 86400000) : null;
+                  if (n.estado_pago === 'pendiente') return botonWa(enlaceWa(n.telefono_whatsapp, msgInstrucciones(n.nombre_plan, precio, n.referencia)), 'Instrucciones de pago');
+                  if (n.estado_pago === 'vencido') return botonWa(enlaceWa(n.telefono_whatsapp, msgRenovacion(n.nombre_plan, n.vence, true, precio, n.referencia)), 'Recordar renovación');
+                  if (n.estado_pago === 'activo' && n.vence) return botonWa(enlaceWa(n.telefono_whatsapp, msgConfirmacion(n.nombre_plan, n.vence)), 'Confirmación') + (dias !== null && dias <= 5 ? ' ' + botonWa(enlaceWa(n.telefono_whatsapp, msgRenovacion(n.nombre_plan, n.vence, false, precio, n.referencia)), 'Recordar renovación') : '');
+                  return '';
+                })()}
+                ${n.estado_pago !== 'activo' ? `<button onclick="cambiarEstado('${escP(n.id)}','Activo')" class="text-xs font-semibold text-brand-600 hover:text-brand-700">Activar 1 mes</button>` : ''}
+                ${n.estado_suscripcion !== 'Suspendido' ? `<button onclick="cambiarEstado('${escP(n.id)}','Suspendido')" class="text-xs font-semibold text-red-500 hover:text-red-600">Suspender</button>` : ''}
+                <button onclick="eliminarNegocio('${escP(n.id)}')" class="text-xs font-semibold text-slate-400 hover:text-red-600">Eliminar</button>
+              </div>
+            </td>
+          </tr>
+        `).join('') || '<tr><td colspan="7" class="px-5 py-8 text-center text-slate-400">Sin negocios</td></tr>';
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    /* ───────── Pagos por confirmar (cobro manual con Revolut) ───────── */
+    async function cargarSolicitudes() {
+      const cont = document.getElementById('panel-solicitudes');
+      try {
+        await asegurarConfigCobro();
+        const d = await API.request('/api/admin/solicitudes-pago?estado=Pendiente');
+        const lista = d.solicitudes || [];
+        if (!lista.length) { cont.innerHTML = '<div class="bg-white rounded-2xl border border-slate-200 p-5 text-sm text-slate-500">No hay pagos por confirmar.</div>'; return; }
+        cont.innerHTML = `<div class="bg-amber-50 border border-amber-200 rounded-2xl overflow-hidden">
+          <div class="p-4 border-b border-amber-200"><h2 class="font-bold">Pagos por confirmar (${lista.length})</h2>
+            <p class="text-xs text-amber-900/80">Escríbele con «Enviar instrucciones». Cuando hayas cobrado, pulsa Confirmar: se activa el plan un mes. Después, en Negocios, tienes el botón «Confirmación» para avisarle por WhatsApp.</p></div>
+          <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="text-left text-amber-900/70"><tr>
+            <th class="px-4 py-2 font-medium">Negocio</th><th class="px-4 py-2 font-medium">Plan e importe</th><th class="px-4 py-2 font-medium">Solicitó</th><th class="px-4 py-2 font-medium">Referencia</th><th class="px-4 py-2 font-medium">Fecha</th><th></th></tr></thead>
+          <tbody class="divide-y divide-amber-100 bg-white">${lista.map(x => `<tr>
+            <td class="px-4 py-3"><p class="font-medium">${escP(x.negocio)}</p><p class="text-xs text-slate-400">${escP(x.negocio_email || '')}${x.negocio_whatsapp ? ' · ' + escP(x.negocio_whatsapp) : ''}</p></td>
+            <td class="px-4 py-3">${escP(x.nombre_plan)}<p class="font-semibold">${escP(euros(x.importe_centimos))}</p></td>
+            <td class="px-4 py-3">${escP(x.pagador_nombre)}${x.comentario ? '<p class="text-xs text-slate-400">' + escP(x.comentario) + '</p>' : ''}</td>
+            <td class="px-4 py-3 font-mono text-xs">${escP(x.referencia || '')}</td>
+            <td class="px-4 py-3 whitespace-nowrap text-slate-500">${escP(fechaPago(x.creada))}</td>
+            <td class="px-4 py-3 whitespace-nowrap">${botonWa(enlaceWa(x.negocio_whatsapp, msgInstrucciones(x.nombre_plan, x.importe_centimos, x.referencia)), 'Enviar instrucciones')} <button onclick="confirmarSolicitud('${escP(x.id)}')" class="text-xs font-semibold bg-green-600 text-white px-3 py-1.5 rounded-lg">Confirmar</button>
+              <button onclick="rechazarSolicitud('${escP(x.id)}')" class="text-xs font-semibold text-red-600 px-2 py-1.5">Rechazar</button></td>
+          </tr>`).join('')}</tbody></table></div></div>`;
+      } catch (err) { toast(err.message, 'error'); }
+    }
+    async function confirmarSolicitud(id) {
+      if (!confirm('¿Confirmas que has recibido este pago? Se activará el plan un mes.')) return;
+      try { await API.request(`/api/admin/solicitudes-pago/${id}/confirmar`, { method: 'POST' }); toast('Pago confirmado y plan activado', 'success'); await Promise.all([cargarSolicitudes(), cargarPagos(), cargarNegocios(), cargarMetricas()]); }
+      catch (err) { toast(err.message, 'error'); cargarSolicitudes(); }
+    }
+    async function rechazarSolicitud(id) {
+      const motivo = prompt('Motivo del rechazo (lo verá el negocio):', 'No he encontrado el pago. Revisa el nombre e inténtalo de nuevo.');
+      if (motivo === null) return;
+      try { await API.request(`/api/admin/solicitudes-pago/${id}/rechazar`, { method: 'POST', body: JSON.stringify({ motivo }) }); toast('Solicitud rechazada', 'success'); await Promise.all([cargarSolicitudes(), cargarMetricas()]); }
+      catch (err) { toast(err.message, 'error'); }
+    }
+
+    /* ───────── Limpieza de datos de prueba ───────── */
+    async function cargarLimpieza() {
+      const cont = document.getElementById('limpieza-contenido');
+      try {
+        const d = await API.request('/api/admin/limpieza');
+        const c = d.conteos;
+        const resumen = `Se borrarían: ${c.negocios} negocios, ${c.vendedores} vendedores, ${c.qrs} QR, ${c.participaciones} participantes de la ruleta, ${c.pagos} pagos, ${c.solicitudes_pago} solicitudes de pago y ${c.escaneos} escaneos. ${d.se_conserva}.`;
+        cont.innerHTML = d.permitida
+          ? `<p class="text-sm text-slate-600 mb-3">${escP(resumen)}</p>
+             <p class="text-sm text-red-700 mb-2">No se puede deshacer. Haz antes una copia en Neon.</p>
+             <input id="limpieza-confirmacion" placeholder="Escribe BORRAR TODO" class="border border-red-200 rounded-lg px-3 py-2 text-sm w-56 mr-2">
+             <button onclick="ejecutarLimpieza()" class="text-sm font-semibold bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg">Borrar todo</button>`
+          : `<p class="text-sm text-slate-600 mb-2">${escP(resumen)}</p>
+             <p class="text-sm text-slate-500">La limpieza está desactivada por seguridad. Para activarla: en Render añade la variable <code class="bg-slate-100 px-1 rounded">PERMITIR_LIMPIEZA</code> con el valor <code class="bg-slate-100 px-1 rounded">SI</code>, espera a que se reinicie, vuelve aquí, borra y <strong>quita la variable</strong>.</p>`;
+      } catch (err) { cont.innerHTML = '<p class="text-sm text-red-600">' + escP(err.message) + '</p>'; }
+    }
+    async function ejecutarLimpieza() {
+      const conf = document.getElementById('limpieza-confirmacion').value.trim();
+      if (conf !== 'BORRAR TODO') return toast('Escribe exactamente BORRAR TODO', 'error');
+      if (!confirm('Última comprobación: se borrarán TODOS los negocios, vendedores y datos. ¿Seguro?')) return;
+      try {
+        await API.request('/api/admin/limpieza', { method: 'POST', body: JSON.stringify({ confirmacion: conf }) });
+        toast('Datos de prueba borrados. Solo queda tu cuenta de administrador.', 'success');
+        await Promise.all([cargarNegocios(), cargarMetricas(), cargarLimpieza()]);
+      } catch (err) { toast(err.message, 'error'); }
+    }
+   
+        async function eliminarNegocio(id) {
+      if (!confirm('¿Eliminar esta cuenta? Se borran su QR, clientes y pedidos. No se puede deshacer.')) return;
+      try {
+        await API.request('/api/admin/negocios/' + id, { method: 'DELETE' });
+        toast('Cuenta eliminada', 'success');
+        cargarNegocios();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    function copiarTexto(id) {
+      const el = document.getElementById(id);
+      el.focus();
+      el.select();
+      let copiado = false;
+      try { copiado = document.execCommand('copy'); } catch (e) { copiado = false; }
+      if (copiado) {
+        toast('Enlace copiado', 'success');
+        return;
+      }
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(el.value).then(function () {
+          toast('Enlace copiado', 'success');
+        }).catch(function () {
+          toast('Selecciona el enlace y cópialo con Ctrl+C', 'error');
+        });
+      }
+    }
+
+    async function cargarVendedores() {
+      try {
+        const data = await API.request('/api/admin/vendedores');
+        const body = document.getElementById('tabla-vendedores');
+        const lista = data.vendedores || [];
+        if (!lista.length) {
+          body.innerHTML = '<tr><td colspan="6" class="px-5 py-8 text-center text-slate-400">Sin vendedores</td></tr>';
+          return;
+        }
+        body.innerHTML = lista.map(function (v) {
+          return '<tr>' +
+            '<td class="px-5 py-3 font-semibold">' + escP(v.nombre) + '</td>' +
+            '<td class="px-5 py-3">' + escP(v.email) + '</td>' +
+            '<td class="px-5 py-3">' + escP(v.telefono) + '</td>' +
+            '<td class="px-5 py-3"><button type="button" class="text-xs font-semibold text-green-700" onclick="copiarTextoDirecto(\'' + escP(v.enlace) + '\')">Copiar enlace</button></td>' +
+            '<td class="px-5 py-3">' + escP(v.estado) + '</td>' +
+            '<td class="px-5 py-3">' +
+              (v.estado !== 'Activo'
+                ? '<button onclick="estadoVendedor(\'' + escP(v.id) + '\',\'Activo\')" class="text-xs font-semibold text-green-700">Activar</button>'
+                : '<button onclick="estadoVendedor(\'' + escP(v.id) + '\',\'Bloqueado\')" class="text-xs font-semibold text-amber-600">Bloquear</button>') +
+              ' <button onclick="eliminarVendedor(\'' + escP(v.id) + '\')" class="text-xs font-semibold text-red-500">Eliminar</button>' +
+            '</td></tr>';
+        }).join('');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    function copiarTextoDirecto(texto) {
+      const el = document.getElementById('enlace-admin');
+      const anterior = el.value;
+      el.value = texto;
+      copiarTexto('enlace-admin');
+      el.value = anterior;
+    }
+
+    async function crearVendedor(e) {
+      e.preventDefault();
+      try {
+        await API.request('/api/admin/vendedores', {
+          method: 'POST',
+          body: JSON.stringify({
+            nombre: document.getElementById('vend-nombre').value,
+            email: document.getElementById('vend-email').value,
+            telefono: document.getElementById('vend-telefono').value
+          })
+        });
+        document.getElementById('form-vendedor').reset();
+        toast('Vendedor creado', 'success');
+        cargarVendedores();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    async function estadoVendedor(id, estado) {
+      try {
+        await API.request('/api/admin/vendedores/' + id + '/estado', {
+          method: 'PATCH',
+          body: JSON.stringify({ estado })
+        });
+        cargarVendedores();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    async function eliminarVendedor(id) {
+      if (!confirm('¿Eliminar este vendedor? Sus clientes pasan a venta directa.')) return;
+      try {
+        await API.request('/api/admin/vendedores/' + id, { method: 'DELETE' });
+        toast('Vendedor eliminado', 'success');
+        cargarVendedores();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    async function cambiarEstado(id, estado) {
+      if (!confirm(`¿Cambiar estado a ${estado}?`)) return;
+      try {
+        await API.adminCambiarEstado(id, estado);
+        toast('Estado actualizado', 'success');
+        cargarNegocios();
+        cargarMetricas();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+
+    async function descargarQRPedido(btn) {
+      const qrId = btn.getAttribute('data-qr');
+      if (!qrId) return toast('Este pedido no tiene código QR', 'error');
+      const url = location.origin + '/r/' + qrId;
+      const canvas = document.createElement('canvas');
+      try {
+        await QRCode.toCanvas(canvas, url, { width: 1024, margin: 2 });
+        const a = document.createElement('a');
+        a.download = 'qr-imprenta.png';
+        a.href = canvas.toDataURL('image/png');
+        a.click();
+      } catch (err) {
+        toast('No se pudo descargar el QR', 'error');
+      }
+    }
+
+    function mostrarQRImprenta(qrId, nombre) {
+      if (!qrId) return toast('Sin QR asociado', 'error');
+      currentQrId = qrId;
+      const url = redirectUrl(qrId);
+      document.getElementById('admin-qr-info').textContent = nombre + ' · ' + url;
+      QRCode.toCanvas(document.getElementById('admin-qr-canvas'), url, {
+        width: 220, margin: 2, color: { dark: '#0f172a', light: '#ffffff' }
+      });
+      document.getElementById('modal-qr').classList.remove('hidden');
+      document.getElementById('modal-qr').classList.add('flex');
+    }
+
+    function cerrarModalQR() {
+      document.getElementById('modal-qr').classList.add('hidden');
+      document.getElementById('modal-qr').classList.remove('flex');
+    }
+
+    function descargarQRAdmin() {
+      const canvas = document.getElementById('admin-qr-canvas');
+      const a = document.createElement('a');
+      a.download = `qr-imprenta-${currentQrId}.png`;
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+    }
+
+    cargarMetricas();
+    cargarNegocios();
+  </script>
+</body>
+</html>
