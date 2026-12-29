@@ -11,6 +11,9 @@ import dotenv from 'dotenv';
 import { Negocio, SuperAdmin, ConfiguracionQR, Vendedor, PedidoImpresion } from '../../models/index.js';
 import { signToken, requireAuth } from '../../middleware/auth.js';
 import { enviarEmailBienvenida } from '../../services/email.js';
+import { notificarAdmin } from '../../services/notificaciones.js';
+import { PAIS } from '../../config/pais.js';
+import { referenciaDe } from '../../services/planes.js';
 
 dotenv.config();
 
@@ -114,6 +117,32 @@ router.post('/registro', async (req, res) => {
       email: negocio.email,
       telefonoWhatsapp: negocio.telefono_whatsapp
     }).catch(err => console.error('[Auth] Error email bienvenida:', err.message));
+
+    // Aviso al administrador: nuevo registro (por WhatsApp y/o email si están configurados; no bloquea el registro)
+    (async () => {
+      let vendedorTxt = 'Directo (sin vendedor)';
+      if (vendedorId) {
+        const v = await Vendedor.findByPk(vendedorId);
+        if (v) vendedorTxt = `${v.nombre} (${v.codigo})`;
+      }
+      const cfg = PAIS.planes[planElegido];
+      const precio = (cfg.precio_centimos / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const fecha = new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short' });
+      await notificarAdmin({
+        asunto: `Nuevo registro: ${negocio.nombre_empresa} · ${cfg.nombre}`,
+        texto: [
+          '🆕 NUEVO REGISTRO',
+          `Negocio: ${negocio.nombre_empresa}`,
+          `Plan: ${cfg.nombre} · ${precio} €/mes (sin IVA)`,
+          `Fecha: ${fecha}`,
+          `Email: ${negocio.email}`,
+          `WhatsApp: ${negocio.telefono_whatsapp}`,
+          `Vendedor: ${vendedorTxt}`,
+          `Referencia: ${referenciaDe(negocio)}`,
+          'Estado: pendiente de pago'
+        ].join('\n')
+      });
+    })().catch(err => console.error('[Auth] Aviso de registro:', err.message));
 
     res.status(201).json({
       token,

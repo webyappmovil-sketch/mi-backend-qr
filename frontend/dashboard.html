@@ -115,7 +115,7 @@
     </section>
   </main>
 
-  <!-- Modal de pago: enlaces de Revolut + "Ya he pagado" -->
+  <!-- Modal de pago: el negocio te escribe por WhatsApp y tú activas su plan -->
   <div id="modal-pago" class="fixed inset-0 bg-black/40 z-50 hidden items-start sm:items-center justify-center p-4 overflow-y-auto">
     <div class="bg-white rounded-2xl w-full max-w-lg p-6 shadow-xl relative my-4">
       <button onclick="cerrarPago()" class="absolute top-4 right-5 text-slate-400 text-2xl" aria-label="Cerrar">&times;</button>
@@ -169,7 +169,7 @@
       if (id === 'metricas') cargarMetricas();
     }
 
-    /* ───────── Pago del plan (Revolut + "Ya he pagado") ───────── */
+    /* ───────── Pago del plan: "Activar por WhatsApp" ───────── */
     let pagoInfo = null, planPago = null;
     const escPago = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const eurosPago = c => (c / 100).toLocaleString('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €';
@@ -205,31 +205,26 @@
           <input type="radio" name="plan-pago" value="${escPago(p.id)}" ${p.id === plan.id ? 'checked' : ''} onchange="elegirPlanPago('${escPago(p.id)}')" class="accent-green-600">
           <div class="flex-1">
             <p class="font-semibold">${escPago(p.nombre)}${p.id === I.plan && activo ? ' <span class="text-xs font-normal text-green-700">(tu plan)</span>' : ''}</p>
-            <p class="text-xs text-slate-500">${p.max_qr} ${p.max_qr === 1 ? 'QR' : 'QR'} · ${p.max_enlaces_ruleta} ${p.max_enlaces_ruleta === 1 ? 'enlace' : 'enlaces'} tras la ruleta</p>
+            <p class="text-xs text-slate-500">${p.max_qr} ${p.max_qr === 1 ? 'QR' : 'QR'}${p.max_agentes ? ` · ${p.max_agentes} agentes comerciales` : ''}</p>
           </div>
           <span class="font-bold text-green-700">${eurosPago(p.precio_centimos)}<span class="text-xs font-normal text-slate-500">/mes</span></span>
         </label>`).join('');
 
       let accion;
-      if (I.solicitud_pendiente) {
-        const sp = I.planes.find(p => p.id === I.solicitud_pendiente.plan);
-        accion = `<div class="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
-          <p class="font-semibold">Pago pendiente de confirmar</p>
-          <p class="mt-1">Hemos recibido tu aviso del plan <strong>${escPago(sp ? sp.nombre : '')}</strong>. En cuanto comprobemos el pago activaremos tu plan. Puedes cerrar esta ventana.</p></div>`;
+      if (!I.whatsapp_cobro) {
+        accion = `<div class="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">El cobro por WhatsApp todavía no está configurado. Contacta con el administrador de la plataforma.</div>`;
       } else {
+        const sp = I.solicitud_pendiente && I.planes.find(p => p.id === I.solicitud_pendiente.plan);
         accion = `
+          ${sp ? `<div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-900 mb-3"><strong>Solicitud abierta del plan ${escPago(sp.nombre)}.</strong> Te responderemos por WhatsApp con las formas de pago. Si has cambiado de plan, pulsa el botón de nuevo.</div>` : ''}
           ${I.ultima_rechazada ? `<div class="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-800 mb-3"><strong>No hemos podido confirmar tu último pago:</strong> ${escPago(I.ultima_rechazada.motivo)}</div>` : ''}
           <ol class="text-sm text-slate-600 space-y-1 mb-3 list-decimal pl-5">
-            <li>Pulsa <strong>Pagar con Revolut</strong> y paga el plan <strong>${escPago(plan.nombre)}</strong> (${eurosPago(plan.precio_centimos)}).</li>
-            <li>Vuelve aquí e indica con qué nombre has pagado.</li>
-            <li>Pulsa <strong>Ya he pagado</strong>. Activaremos tu plan en cuanto veamos el pago.</li>
+            <li>Pulsa <strong>Activar por WhatsApp</strong>: se abre un chat con tu mensaje ya escrito.</li>
+            <li>Te respondemos con las formas de pago del plan <strong>${escPago(plan.nombre)}</strong> (${eurosPago(plan.precio_centimos)}/mes).</li>
+            <li>Cuando pagues, activamos tu plan y te avisamos por el mismo chat.</li>
           </ol>
-          <a href="${escPago(plan.link)}" target="_blank" rel="noopener noreferrer" class="block text-center w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-3 rounded-xl mb-3">Pagar con Revolut · ${eurosPago(plan.precio_centimos)}</a>
-          <p class="text-xs text-slate-500 mb-3">Tu referencia: <strong class="font-mono">${escPago(I.referencia)}</strong> (anótala en el concepto si el pago te deja escribirlo).</p>
-          <input id="pago-nombre" maxlength="160" placeholder="Nombre con el que has pagado" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm mb-2">
-          <input id="pago-comentario" maxlength="300" placeholder="Comentario (opcional): hora del pago, últimos 4 dígitos…" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm mb-2">
-          <p id="pago-error" class="text-sm text-red-600 min-h-[1.25rem]" role="alert"></p>
-          <button id="btn-ya-pague" onclick="enviarYaPague()" class="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-3 rounded-xl">Ya he pagado</button>`;
+          <a id="btn-whatsapp" href="https://wa.me/${escPago(I.whatsapp_cobro)}?text=${encodeURIComponent(plan.mensaje)}" target="_blank" rel="noopener noreferrer" onclick="registrarSolicitud()" class="block text-center w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-3 rounded-xl mb-3">💬 Activar por WhatsApp · ${eurosPago(plan.precio_centimos)}/mes</a>
+          <p class="text-xs text-slate-500">Tu referencia: <strong class="font-mono">${escPago(I.referencia)}</strong></p>`;
       }
       document.getElementById('pago-contenido').innerHTML = `
         <div class="space-y-2 mb-4">${cards}</div>
@@ -237,17 +232,12 @@
         ${accion}`;
     }
 
-    async function enviarYaPague() {
-      const err = document.getElementById('pago-error'), btn = document.getElementById('btn-ya-pague');
-      const nombre = document.getElementById('pago-nombre').value.trim();
-      if (nombre.length < 2) { err.textContent = 'Escribe el nombre con el que has hecho el pago.'; return; }
-      btn.disabled = true; err.textContent = '';
-      try {
-        await API.request('/api/negocio/pago/solicitud', { method: 'POST', body: JSON.stringify({ plan: planPago, pagador_nombre: nombre, comentario: document.getElementById('pago-comentario').value.trim() }) });
-        toast('Pago enviado. Lo confirmaremos en breve.', 'success');
-        pagoInfo = await API.request('/api/negocio/pago');
-        renderPago();
-      } catch (e) { err.textContent = e.message; btn.disabled = false; }
+    // Al pulsar el enlace de WhatsApp: se deja la solicitud en el panel del administrador (el enlace se abre solo)
+    function registrarSolicitud() {
+      API.request('/api/negocio/pago/solicitud', { method: 'POST', body: JSON.stringify({ plan: planPago }), keepalive: true })
+        .then(() => API.request('/api/negocio/pago'))
+        .then(info => { pagoInfo = info; renderPago(); })
+        .catch(() => {});
     }
 
     // Clientes

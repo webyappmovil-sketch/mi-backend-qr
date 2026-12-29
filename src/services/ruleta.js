@@ -112,6 +112,35 @@ export function validarDatosEnlaces(d, max = MAX_ENLACES) {
   return { datos: { titulo, enlaces: r.enlaces } };
 }
 
+/** Agentes comerciales: el cliente elige con quién hablar por WhatsApp */
+export function validarDatosContactos(d, { maxTotal = 0, libres = 0 } = {}) {
+  const titulo = limpiarTexto(d?.titulo, 60);
+  if (!titulo) return { error: 'Escribe un título' };
+  if (maxTotal <= 0) return { error: 'Tu plan no incluye agentes comerciales' };
+  const lista = Array.isArray(d?.contactos) ? d.contactos : [];
+  const llenos = lista.filter(c => String(c?.nombre ?? '').trim() || String(c?.telefono ?? '').trim());
+  if (llenos.length < 1) return { error: 'Añade al menos un agente' };
+  if (llenos.length > libres) {
+    return { error: libres >= maxTotal
+      ? `Tu plan permite como máximo ${maxTotal} agentes`
+      : `Solo te quedan ${Math.max(libres, 0)} agentes en tu plan (máximo ${maxTotal} entre todos tus QR)` };
+  }
+  const contactos = [];
+  for (const c of llenos) {
+    const nombre = limpiarTexto(c?.nombre, 60);
+    if (nombre.length < 2) return { error: 'Cada agente necesita un nombre' };
+    const telefono = normalizarMovil(c?.telefono);
+    if (!telefono) return { error: `El WhatsApp de «${nombre}» no es un móvil válido (9 dígitos que empiecen por 6 o 7)` };
+    contactos.push({
+      nombre,
+      cargo: limpiarTexto(c?.cargo, 60),
+      telefono,
+      mensaje: limpiarTexto(c?.mensaje, 200) || 'Hola, te escribo desde tu código QR'
+    });
+  }
+  return { datos: { titulo, contactos } };
+}
+
 export function datosRuletaPorDefecto() {
   return {
     titulo: '¿Quieres jugar a la ruleta y ganar premios?',

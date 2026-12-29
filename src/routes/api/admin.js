@@ -14,7 +14,7 @@
 import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../../middleware/auth.js';
 import { sequelize, Negocio, PedidoImpresion, ConfiguracionQR, ClienteCapturado, Escaneo, Vendedor, Pago, SolicitudPago, Participacion } from '../../models/index.js';
-import { inicioDiaMadrid, TZ, estadoPago, masUnMes } from '../../services/planes.js';
+import { inicioDiaMadrid, TZ, estadoPago, masUnMes, referenciaDe } from '../../services/planes.js';
 import { PAIS } from '../../config/pais.js';
 import { registrarPago } from '../../services/pagos.js';
 import { Op } from 'sequelize';
@@ -54,6 +54,7 @@ router.get('/negocios', async (req, res) => {
       plain.pagado_eur = cfg ? cfg.precio_centimos / 100 : null;
       plain.pagado_detalle = 'al mes';
       plain.estado_pago = pago.estado;
+      plain.referencia = referenciaDe(n);
       plain.vence = pago.vence;
       plain.solicitud_pendiente = conSolicitud.has(n.id);
       return plain;
@@ -254,9 +255,19 @@ router.get('/pagos', async (req, res) => {
   }
 });
 
-/* ═════════ "Ya he pagado" (cobro manual con enlace de Revolut) ═════════ */
+/* ═════════ Cobro por WhatsApp: datos para tus mensajes ═════════ */
 
-const referenciaDe = negocio => 'REF-' + String(negocio.id).replace(/-/g, '').slice(0, 6).toUpperCase();
+/** GET /api/admin/config-cobro → lo que usa el panel para escribir los mensajes de WhatsApp a los negocios */
+router.get('/config-cobro', (req, res) => {
+  const base = String(process.env.QR_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  res.json({
+    instrucciones_pago: PAIS.instruccionesPago || 'Te indico ahora cómo puedes pagar.',
+    panel_url: `${base}/dashboard.html`,
+    whatsapp_cobro: PAIS.whatsappCobro || null
+  });
+});
+
+/* ═════════ Solicitudes de activación ("Activar por WhatsApp") ═════════ */
 
 router.get('/solicitudes-pago', async (req, res) => {
   try {

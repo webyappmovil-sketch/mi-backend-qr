@@ -39,7 +39,7 @@ router.get('/:id_qr', async (req, res) => {
 
     // Escaneo: un móvil cuenta una vez al día y no cuentan robots ni precargas (ver services/escaneos.js).
     // Las páginas (ruleta, enlaces, texto) cuentan cuando se abren de verdad: POST /api/publico/qr/:id/visita
-    if (!['Ruleta', 'Enlaces', 'Texto'].includes(qr.tipo_destino)) {
+    if (!['Ruleta', 'Enlaces', 'Texto', 'Contactos'].includes(qr.tipo_destino)) {
       await registrarEscaneo({ req, qr, negocio });
     }
 
@@ -54,6 +54,7 @@ router.get('/:id_qr', async (req, res) => {
       case 'Ruleta':
       case 'Enlaces':
       case 'Texto':
+      case 'Contactos':
         return res.sendFile(path.join(__dirname, '../../frontend/q.html'));
       default: // 'WhatsApp'
         return res.redirect(302, `https://wa.me/${negocio.telefono_whatsapp}?text=${qr.mensaje_opciones_encoded}`);

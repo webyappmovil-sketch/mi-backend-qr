@@ -9,12 +9,12 @@ import { Router } from 'express';
 import { Op } from 'sequelize';
 import { requireAuth, requireNegocio } from '../../middleware/auth.js';
 import { Negocio, ConfiguracionQR, ClienteCapturado, Escaneo, Participacion } from '../../models/index.js';
-import { reglasPlan, tipoPermitido, estadoPago, TIPOS_QR, PLANES, inicioDiaMadrid, TZ } from '../../services/planes.js';
+import { reglasPlan, tipoPermitido, estadoPago, TIPOS_QR, PLANES, inicioDiaMadrid, TZ, referenciaDe } from '../../services/planes.js';
 import { PAIS } from '../../config/pais.js';
 import { notificarAdmin } from '../../services/notificaciones.js';
 import { SolicitudPago } from '../../models/index.js';
 import {
-  validarUrlDestino, validarDatosRuleta, validarDatosEnlaces, validarDatosTexto,
+  validarUrlDestino, validarDatosRuleta, validarDatosEnlaces, validarDatosTexto, validarDatosContactos,
   datosRuletaPorDefecto, estadoPremio
 } from '../../services/ruleta.js';
 
@@ -311,7 +311,7 @@ router.get('/metricas', async (req, res) => {
 
 /* ═════════════ Plan, QR y participantes ═════════════ */
 
-function infoPlan(negocio, usados) {
+function infoPlan(negocio, usados, agentesUsados = 0) {
   const reglas = reglasPlan(negocio.plan_actual);
   const pago = estadoPago(negocio);
   return {
@@ -322,6 +322,8 @@ function infoPlan(negocio, usados) {
     tipos_permitidos: reglas.tipos,
     max_enlaces_ruleta: reglas.maxEnlacesRuleta,
     max_enlaces_pagina: reglas.maxEnlacesPagina,
+    max_agentes: reglas.maxAgentes,
+    agentes_usados: agentesUsados,
     ruleta: reglas.ruleta,
     metricas_completas: reglas.metricas,
     pago: { estado: pago.estado, vence: pago.vence, dias_restantes: pago.diasRestantes }
@@ -341,8 +343,16 @@ function qrPublico(q) {
   };
 }
 
+/** Agentes comerciales ya usados en los QR "Contactos" del negocio (se puede excluir uno al editarlo) */
+async function agentesEnUso(negocioId, excluirQrId = null) {
+  const qrs = await ConfiguracionQR.findAll({
+    where: { negocio_id: negocioId, activo: true, tipo_destino: 'Contactos', ...(excluirQrId ? { id: { [Op.ne]: excluirQrId } } : {}) }
+  });
+  return qrs.reduce((suma, q) => suma + (q.datos?.contactos?.length || 0), 0);
+}
+
 /** Lo que cada tipo necesita guardar. Devuelve { campos } o { error } */
-function camposSegunTipo(tipo, body, reglas) {
+function camposSegunTipo(tipo, body, reglas, agentes = { libres: 0 }) {
   if (tipo === 'WhatsApp') {
     const mensaje = String(body.mensaje || '').trim().slice(0, 1000);
     return { campos: { mensaje_opciones_encoded: encodeURIComponent(mensaje), url_destino: null, datos: null } };
@@ -354,6 +364,10 @@ function camposSegunTipo(tipo, body, reglas) {
   }
   if (tipo === 'Enlaces') {
     const r = validarDatosEnlaces(body.datos, reglas.maxEnlacesPagina);
+    return r.error ? r : { campos: { mensaje_opciones_encoded: '', url_destino: null, datos: r.datos } };
+  }
+  if (tipo === 'Contactos') {
+    const r = validarDatosContactos(body.datos, { maxTotal: reglas.maxAgentes, libres: agentes.libres });
     return r.error ? r : { campos: { mensaje_opciones_encoded: '', url_destino: null, datos: r.datos } };
   }
   if (tipo === 'Texto') {
@@ -388,7 +402,7 @@ router.get('/qrs', async (req, res) => {
     // Dirección que se escribe dentro de los QR. Para fijar el dominio definitivo basta con la variable
     // QR_BASE_URL en Render (p. ej. https://qr.tudominio.es). Si no existe, se usa el dominio desde el que se abre el panel.
     const baseUrl = String(process.env.QR_BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-    res.json({ qrs: qrs.map(qrPublico), plan: infoPlan(negocio, qrs.length), estado: negocio.estado_suscripcion, telefono_whatsapp: negocio.telefono_whatsapp, base_url: baseUrl });
+    res.json({ qrs: qrs.map(qrPublico), plan: infoPlan(negocio, qrs.length, await agentesEnUso(negocio.id)), estado: negocio.estado_suscripcion, telefono_whatsapp: negocio.telefono_whatsapp, base_url: baseUrl });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -413,7 +427,7 @@ router.post('/qrs', bloquearSiNoPuedeEditar, async (req, res) => {
       });
     }
 
-    const r = camposSegunTipo(tipo, req.body, reglas);
+    const r = camposSegunTipo(tipo, req.body, reglas, { libres: reglas.maxAgentes - await agentesEnUso(negocio.id) });
     if (r.error) return res.status(400).json({ error: r.error });
 
     const qr = await ConfiguracionQR.create({
@@ -437,7 +451,8 @@ router.put('/qrs/:id', bloquearSiNoPuedeEditar, async (req, res) => {
     const qr = await ConfiguracionQR.findOne({ where: { id: req.params.id, negocio_id: req.user.id, activo: true } });
     if (!qr) return res.status(404).json({ error: 'QR no encontrado' });
 
-    const r = camposSegunTipo(qr.tipo_destino, req.body, reglasPlan(req.negocio.plan_actual));
+    const reglasE = reglasPlan(req.negocio.plan_actual);
+    const r = camposSegunTipo(qr.tipo_destino, req.body, reglasE, { libres: reglasE.maxAgentes - await agentesEnUso(req.negocio.id, qr.id) });
     if (r.error) return res.status(400).json({ error: r.error });
 
     if (qr.tipo_destino === 'WhatsApp' && req.body.telefono_whatsapp) {
@@ -505,9 +520,21 @@ router.put('/participaciones/:id/canjear', async (req, res) => {
   }
 });
 
-/* ═════════ Pago del plan (enlaces de Revolut + "Ya he pagado") ═════════ */
+/* ═════════ Pago del plan: el negocio te escribe por WhatsApp y tú lo activas ═════════ */
 
-const referenciaDe = negocio => 'REF-' + String(negocio.id).replace(/-/g, '').slice(0, 6).toUpperCase();
+const eurosTexto = c => (c / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+
+/** Mensaje que se escribe solo en el WhatsApp del negocio al pulsar "Activar por WhatsApp" */
+function mensajeActivacion(negocio, planId) {
+  const p = PAIS.planes[planId];
+  return [
+    `¡Hola! Quiero activar el plan *${p.nombre}* (${eurosTexto(p.precio_centimos)}/mes, sin IVA)`,
+    `para mi negocio *${negocio.nombre_empresa}*.`,
+    `Email: ${negocio.email}`,
+    `Referencia: ${referenciaDe(negocio)}`,
+    '¿Cómo puedo pagar?'
+  ].join('\n');
+}
 
 /** GET /api/negocio/pago → todo lo que necesita la pantalla de pago */
 router.get('/pago', async (req, res) => {
@@ -522,9 +549,11 @@ router.get('/pago', async (req, res) => {
       estado_pago: { estado: pago.estado, vence: pago.vence, dias_restantes: pago.diasRestantes },
       referencia: referenciaDe(negocio),
       nota: PAIS.notaPrecios,
+      whatsapp_cobro: PAIS.whatsappCobro || null,
       planes: Object.entries(PAIS.planes).map(([id, p]) => ({
-        id, nombre: p.nombre, precio_centimos: p.precio_centimos, link: p.link,
-        max_qr: PLANES[id].maxQR, max_enlaces_ruleta: PLANES[id].maxEnlacesRuleta
+        id, nombre: p.nombre, precio_centimos: p.precio_centimos,
+        max_qr: PLANES[id].maxQR, max_agentes: PLANES[id].maxAgentes,
+        mensaje: mensajeActivacion(negocio, id)
       })),
       solicitud_pendiente: pendiente ? { id: pendiente.id, plan: pendiente.plan, creada: pendiente.created_at } : null,
       ultima_rechazada: ultimaRechazada && ultimaRechazada.motivo_rechazo ? { motivo: ultimaRechazada.motivo_rechazo, plan: ultimaRechazada.plan } : null
@@ -535,7 +564,11 @@ router.get('/pago', async (req, res) => {
   }
 });
 
-/** POST /api/negocio/pago/solicitud → "Ya he pagado": el administrador lo confirma */
+/**
+ * POST /api/negocio/pago/solicitud { plan }
+ * Se llama al pulsar "Activar por WhatsApp": deja la solicitud en tu panel para que no se te pierda.
+ * Si ya había una pendiente, no falla: la actualiza si ha cambiado de plan.
+ */
 router.post('/pago/solicitud', async (req, res) => {
   try {
     const negocio = await Negocio.findByPk(req.user.id);
@@ -543,27 +576,30 @@ router.post('/pago/solicitud', async (req, res) => {
 
     const plan = String(req.body.plan || '');
     if (!PAIS.planes[plan]) return res.status(400).json({ error: 'Elige un plan válido' });
-    const nombre = String(req.body.pagador_nombre || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 160);
-    if (nombre.length < 2) return res.status(400).json({ error: 'Escribe el nombre con el que has hecho el pago' });
-    const comentario = String(req.body.comentario || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 300) || null;
+    const limpiar = (v, max) => String(v || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
+    const nombre = limpiar(req.body.pagador_nombre, 160) || negocio.nombre_empresa;
+    const comentario = limpiar(req.body.comentario, 300) || null;
+    const importe = PAIS.planes[plan].precio_centimos;
 
     const existente = await SolicitudPago.findOne({ where: { negocio_id: negocio.id, estado: 'Pendiente' } });
-    if (existente) return res.status(409).json({ error: 'Ya tienes un pago pendiente de confirmar. Te activaremos el plan en cuanto lo revisemos.' });
+    if (existente) {
+      if (existente.plan === plan) return res.json({ ok: true, repetido: true, id: existente.id });
+      await existente.update({ plan, importe_centimos: importe });
+      return res.json({ ok: true, actualizado: true, id: existente.id });
+    }
 
-    const sol = await SolicitudPago.create({
-      negocio_id: negocio.id, plan, importe_centimos: PAIS.planes[plan].precio_centimos,
-      pagador_nombre: nombre, comentario
-    });
-    // Aviso al administrador si hay WhatsApp/email configurado (si no, aparece igualmente en su panel)
+    const sol = await SolicitudPago.create({ negocio_id: negocio.id, plan, importe_centimos: importe, pagador_nombre: nombre, comentario });
+    // Aviso al administrador (WhatsApp y/o email si están configurados; si no, aparece igualmente en su panel)
     notificarAdmin({
-      asunto: `Pago por confirmar: ${negocio.nombre_empresa}`,
-      texto: [`🔔 PAGO POR CONFIRMAR`, `Negocio: ${negocio.nombre_empresa}`, `Referencia: ${referenciaDe(negocio)}`,
-        `Plan: ${PAIS.planes[plan].nombre} · ${(sol.importe_centimos / 100).toFixed(2).replace('.', ',')} €`, `Pagó como: ${nombre}`].join('\n')
+      asunto: `Activación solicitada: ${negocio.nombre_empresa} · ${PAIS.planes[plan].nombre}`,
+      texto: [`🔔 ACTIVACIÓN SOLICITADA`, `Negocio: ${negocio.nombre_empresa}`, `Referencia: ${referenciaDe(negocio)}`,
+        `Plan: ${PAIS.planes[plan].nombre} · ${eurosTexto(importe)}/mes (sin IVA)`, `Email: ${negocio.email}`, `WhatsApp: ${negocio.telefono_whatsapp}`,
+        'Te escribirá por WhatsApp para pagar.'].join('\n')
     }).catch(() => {});
     res.status(201).json({ ok: true, id: sol.id });
   } catch (error) {
     console.error('[Pago solicitud]', error);
-    res.status(500).json({ error: 'No se pudo registrar el pago' });
+    res.status(500).json({ error: 'No se pudo registrar la solicitud' });
   }
 });
 

@@ -55,6 +55,7 @@ router.get('/qr/:id', async (req, res) => {
     }
     if (qr.tipo_destino === 'Enlaces') return res.json({ ...base, titulo: qr.datos?.titulo, enlaces: qr.datos?.enlaces || [] });
     if (qr.tipo_destino === 'Texto') return res.json({ ...base, titulo: qr.datos?.titulo, items: qr.datos?.items || [], nota: qr.datos?.nota || '' });
+    if (qr.tipo_destino === 'Contactos') return res.json({ ...base, titulo: qr.datos?.titulo, contactos: qr.datos?.contactos || [] });
     return res.status(400).json({ error: 'Este QR redirige directamente.' });
   } catch (error) {
     console.error('[Público] GET qr:', error);
@@ -66,7 +67,7 @@ router.get('/qr/:id', async (req, res) => {
 router.post('/qr/:id/visita', limitarVisita, async (req, res) => {
   try {
     const r = await cargarQR(req.params.id);
-    if (!r.error && !r.bloqueo && ['Ruleta', 'Enlaces', 'Texto'].includes(r.qr.tipo_destino)) {
+    if (!r.error && !r.bloqueo && ['Ruleta', 'Enlaces', 'Texto', 'Contactos'].includes(r.qr.tipo_destino)) {
       await registrarEscaneo({ req, qr: r.qr, negocio: r.negocio });
     }
   } catch (error) {

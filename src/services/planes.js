@@ -1,7 +1,7 @@
 /**
  * Reglas de planes, vencimiento de pago y fechas (hora de Madrid).
  *
- * Nombres técnicos (columna plan_actual): Starter = Básico · Pro = Comercial · Business = Premium.
+ * Nombres técnicos (columna plan_actual): Starter = Starter · Pro = Business · Business = Premium.
  * Precios, nombres y enlaces de cobro: ver src/config/pais.js.
  *
  * No hay plan gratuito ni prueba. Cada pago cubre un mes; si pasa el vencimiento
@@ -13,22 +13,27 @@ import { PAIS } from '../config/pais.js';
 export const TZ = 'Europe/Madrid';
 const DIA_MS = 24 * 60 * 60 * 1000;
 
-export const TIPOS_QR = ['WhatsApp', 'Enlace', 'Enlaces', 'Texto', 'Ruleta'];
+export const TIPOS_QR = ['WhatsApp', 'Enlace', 'Enlaces', 'Texto', 'Ruleta', 'Contactos'];
 
+// Starter: 1 QR de cualquier tipo salvo "Contactos" (agentes comerciales)
+// Business y Premium: todos los tipos; los agentes comerciales se cuentan en total entre todos los QR
 export const PLANES = {
   Starter: {
-    nombre: PAIS.planes.Starter.nombre, maxQR: 1, tipos: ['Ruleta', 'Enlace', 'WhatsApp'],
-    maxEnlacesRuleta: 1, maxEnlacesPagina: 0, ruleta: true, metricas: true
+    nombre: PAIS.planes.Starter.nombre, maxQR: 1, tipos: ['Ruleta', 'Enlace', 'Enlaces', 'Texto', 'WhatsApp'],
+    maxEnlacesRuleta: 1, maxEnlacesPagina: 5, maxAgentes: 0, ruleta: true, metricas: true
   },
   Pro: {
     nombre: PAIS.planes.Pro.nombre, maxQR: 5, tipos: TIPOS_QR,
-    maxEnlacesRuleta: 5, maxEnlacesPagina: 5, ruleta: true, metricas: true
+    maxEnlacesRuleta: 5, maxEnlacesPagina: 5, maxAgentes: 5, ruleta: true, metricas: true
   },
   Business: {
-    nombre: PAIS.planes.Business.nombre, maxQR: 50, tipos: TIPOS_QR,
-    maxEnlacesRuleta: 5, maxEnlacesPagina: 5, ruleta: true, metricas: true
+    nombre: PAIS.planes.Business.nombre, maxQR: 20, tipos: TIPOS_QR,
+    maxEnlacesRuleta: 5, maxEnlacesPagina: 5, maxAgentes: 20, ruleta: true, metricas: true
   }
 };
+
+/** Referencia corta del negocio para identificar sus pagos: REF-XXXXXX */
+export const referenciaDe = negocio => 'REF-' + String(negocio.id).replace(/-/g, '').slice(0, 6).toUpperCase();
 
 export function reglasPlan(plan) {
   return PLANES[plan] || PLANES.Starter;

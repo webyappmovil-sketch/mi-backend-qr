@@ -334,6 +334,24 @@ function pantallaTexto() {
   mostrar(c);
 }
 
+function pantallaContactos() {
+  const c = el('div');
+  c.appendChild(el('h1', 'text-xl font-semibold text-center mb-4', D.titulo));
+  const grid = el('div', 'grid gap-3');
+  D.contactos.forEach(a => {
+    const tarjeta = el('div', 'border border-slate-200 rounded-xl p-4');
+    tarjeta.appendChild(el('p', 'font-semibold text-lg', a.nombre));
+    if (a.cargo) tarjeta.appendChild(el('p', 'text-sm text-slate-500', a.cargo));
+    const btn = el('a', 'btn btn-verde mt-3', '💬 Escribir por WhatsApp');
+    btn.href = `https://wa.me/${encodeURIComponent(a.telefono)}?text=${encodeURIComponent(a.mensaje || '')}`;
+    btn.target = '_blank'; btn.rel = 'noopener noreferrer';
+    tarjeta.appendChild(btn);
+    grid.appendChild(tarjeta);
+  });
+  c.appendChild(grid);
+  mostrar(c);
+}
+
 /* ───────────── Arranque ───────────── */
 fetch('/health').then(r => r.json()).then(j => { $('version').textContent = 'v' + j.version; }).catch(() => {});
 
@@ -351,6 +369,7 @@ fetch('/health').then(r => r.json()).then(j => { $('version').textContent = 'v' 
     if (D.tipo === 'Ruleta') pantallaRuleta();
     else if (D.tipo === 'Enlaces') pantallaEnlaces();
     else if (D.tipo === 'Texto') pantallaTexto();
+    else if (D.tipo === 'Contactos') pantallaContactos();
     else mostrar(aviso('bg-slate-50 border-slate-200 text-slate-700', 'Este código no tiene página', []));
   } catch (e) {
     document.title = 'No disponible';

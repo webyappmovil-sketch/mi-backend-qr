@@ -8,11 +8,12 @@ const QRS = (() => {
     Ruleta:   { nombre: 'Ruleta de premios', desc: 'Capta clientes con premios. Ideal para la ventana o la entrada.', emoji: '🎡' },
     Enlace:   { nombre: 'Enlace directo',    desc: 'Lleva directo a una web, carta, vídeo o PDF.', emoji: '🔗' },
     Enlaces:  { nombre: 'Página de enlaces', desc: 'Una página con varios botones.', emoji: '🗂️' },
+    Contactos: { nombre: 'Agentes comerciales', desc: 'Tu equipo: el cliente elige con quién hablar por WhatsApp.', emoji: '👥' },
     Texto:    { nombre: 'Texto o clave',     desc: 'Muestra la clave del wifi, el código del baño…', emoji: '🔑' },
     WhatsApp: { nombre: 'Chat de WhatsApp',  desc: 'Abre un chat con tu negocio.', emoji: '💬' }
   };
-  const ORDEN_TIPOS = ['Ruleta', 'Enlace', 'Enlaces', 'Texto', 'WhatsApp'];
-  const NOMBRE_PLAN = { Starter: 'Básico', Pro: 'Comercial', Business: 'Premium' };
+  const ORDEN_TIPOS = ['Ruleta', 'Enlace', 'Enlaces', 'Contactos', 'Texto', 'WhatsApp'];
+  const NOMBRE_PLAN = { Starter: 'Starter', Pro: 'Business', Business: 'Premium' };
   const COLORES = [['#7F77DD', 'Morado'], ['#1D9E75', 'Verde'], ['#D85A30', 'Naranja'], ['#EF9F27', 'Amarillo'], ['#D4537E', 'Rosa'], ['#378ADD', 'Azul'], ['#888780', 'Gris']];
   const ICONOS = [['whatsapp', '💬 WhatsApp'], ['pdf', '📄 PDF / carta'], ['web', '🌐 Web'], ['video', '▶️ Vídeo'], ['catalogo', '📖 Catálogo'], ['mapa', '📍 Mapa'], ['telefono', '📞 Teléfono'], ['email', '✉️ Email'], ['otro', '🔗 Otro']];
   const RULETA_DEFECTO = () => ({
@@ -82,9 +83,9 @@ const QRS = (() => {
     const P = S.plan, bloqueado = ['vencido', 'suspendido'].includes(P.pago.estado);
     let h = `<div class="bg-white rounded-2xl border border-slate-200 p-5 mb-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
       <div>
-        <p class="font-bold text-lg">Plan ${esc(P.nombre_plan)} <span class="text-sm font-normal text-slate-500">· ${P.qr_usados} de ${P.max_qr} QR usados</span></p>
+        <p class="font-bold text-lg">Plan ${esc(P.nombre_plan)} <span class="text-sm font-normal text-slate-500">· ${P.qr_usados} de ${P.max_qr} QR usados${P.max_agentes ? ` · ${P.agentes_usados} de ${P.max_agentes} agentes` : ''}</span></p>
         ${textoPago() ? `<p class="text-sm text-slate-500 mt-0.5">${esc(textoPago())}</p>` : ''}
-        ${P.plan === 'Starter' ? '<p class="text-xs text-slate-400 mt-1">El plan Básico incluye 1 QR (ruleta, enlace directo o WhatsApp) y 1 enlace después de jugar. Con el plan Comercial tienes hasta 5 QR y todos los tipos.</p>' : ''}
+        ${P.plan === 'Starter' ? '<p class="text-xs text-slate-400 mt-1">El plan Starter incluye 1 QR con el destino que elijas (ruleta, enlace, página de enlaces, WhatsApp o texto). Con el plan Business tienes hasta 5 QR y agentes comerciales.</p>' : ''}
       </div>
       <div class="flex gap-2 flex-wrap">
         <button onclick="abrirPago()" class="text-sm font-semibold border border-green-600 text-green-700 hover:bg-green-50 px-4 py-2.5 rounded-xl">Pagar / cambiar de plan</button>
@@ -155,13 +156,14 @@ const QRS = (() => {
     if (q.tipo_destino === 'Enlaces') Object.assign(f, { titulo: q.datos?.titulo || '', enlaces: q.datos?.enlaces || [] });
     if (q.tipo_destino === 'Texto') Object.assign(f, { titulo: q.datos?.titulo || '', items: q.datos?.items || [], nota: q.datos?.nota || '' });
     if (q.tipo_destino === 'Ruleta') Object.assign(f, JSON.parse(JSON.stringify(q.datos || RULETA_DEFECTO())));
-    S.modal = { modo: 'editar', tipo: q.tipo_destino, qrId: q.id, form: f };
+    if (q.tipo_destino === 'Contactos') Object.assign(f, JSON.parse(JSON.stringify({ titulo: q.datos?.titulo || '', contactos: q.datos?.contactos || [] })));
+    S.modal = { modo: 'editar', tipo: q.tipo_destino, qrId: q.id, form: f, agentesPropios: q.datos?.contactos?.length || 0 };
     renderModal();
   }
 
   function elegirTipo(tipo) {
     if (!S.plan.tipos_permitidos.includes(tipo)) {
-      toast('Este tipo de QR está disponible desde el plan Comercial.', 'error');
+      toast('Este tipo de QR está disponible desde el plan Business.', 'error');
       return abrirMejora();
     }
     const base = { nombre: '' };
@@ -170,6 +172,7 @@ const QRS = (() => {
       WhatsApp: { telefono: S.telefono, mensaje: '¡Hola! Vengo del código QR.' },
       Enlaces: { titulo: 'Todo sobre nosotros', enlaces: [{ etiqueta: '', url: '', icono: 'web' }] },
       Texto: { titulo: 'Wifi', items: [{ etiqueta: 'Red', valor: '' }, { etiqueta: 'Clave', valor: '' }], nota: '' },
+      Contactos: { titulo: 'Habla con nuestro equipo', contactos: [{ nombre: '', cargo: '', telefono: '', mensaje: 'Hola, te escribo desde tu código QR' }] },
       Ruleta: RULETA_DEFECTO()
     };
     S.modal.tipo = tipo;
@@ -217,8 +220,34 @@ const QRS = (() => {
       <label class="block text-sm font-medium mb-1 mt-3">Nota (opcional)</label>
       <input id="f-nota" class="${campo}" maxlength="160" value="${esc(f.nota)}">
       <p class="text-xs text-slate-400 mt-1">Cualquiera que escanee este QR verá estos datos. Úsalo solo para información que quieras compartir con tus clientes.</p>`;
+    if (tipo === 'Contactos') return formContactos(f);
     if (tipo === 'Ruleta') return formRuleta(f);
     return '';
+  }
+
+  function agentesLibres() {
+    const propios = S.modal?.agentesPropios || 0;
+    return S.plan.max_agentes - (S.plan.agentes_usados - propios);
+  }
+
+  function formContactos(f) {
+    const libres = agentesLibres();
+    return `
+      <label class="block text-sm font-medium mb-1">Título de la página</label>
+      <input id="f-titulo" class="${campo} mb-3" maxlength="60" value="${esc(f.titulo)}">
+      <p class="text-sm font-medium mb-1">Agentes comerciales</p>
+      <p class="text-xs text-slate-500 mb-2">Te quedan ${Math.max(libres - f.contactos.length, 0)} de ${S.plan.max_agentes} agentes en tu plan (se cuentan entre todos tus QR). El cliente pulsa uno y se abre su WhatsApp con el mensaje ya escrito.</p>
+      <div id="lista-contactos" class="space-y-3">${f.contactos.map((c, i) => `
+        <div class="fila-contacto border border-slate-200 rounded-xl p-3">
+          <div class="grid grid-cols-12 gap-2 items-center">
+            <input data-k="nombre" class="${campo} col-span-5" placeholder="Nombre" maxlength="60" value="${esc(c.nombre)}">
+            <input data-k="cargo" class="${campo} col-span-6" placeholder="Cargo (ej. Ventas)" maxlength="60" value="${esc(c.cargo)}">
+            <button type="button" onclick="QRS.quitar('contactos',${i})" class="col-span-1 text-slate-400 hover:text-red-600 text-lg" aria-label="Quitar">×</button>
+            <div class="col-span-5 flex"><span class="flex items-center px-2 text-sm font-semibold text-green-800 bg-green-50 border border-green-300 border-r-0 rounded-l-lg">+34</span><input data-k="telefono" class="${campo} !rounded-l-none" placeholder="612 345 678" maxlength="20" value="${esc(String(c.telefono || '').replace(/^34(?=[67]\d{8}$)/, ''))}"></div>
+            <input data-k="mensaje" class="${campo} col-span-7" placeholder="Mensaje corto que se escribe solo" maxlength="200" value="${esc(c.mensaje)}">
+          </div>
+        </div>`).join('')}</div>
+      ${f.contactos.length < libres ? `<button type="button" onclick="QRS.anadir('contactos')" class="text-sm font-semibold text-green-700 mt-2">+ Añadir agente</button>` : '<p class="text-xs text-slate-400 mt-2">Has llegado al máximo de agentes de tu plan.</p>'}`;
   }
 
   function formRuleta(f) {
@@ -268,7 +297,7 @@ const QRS = (() => {
       cuerpo = '<div class="grid sm:grid-cols-2 gap-3">' + ORDEN_TIPOS.map(t => {
         const bloq = !S.plan.tipos_permitidos.includes(t);
         return `<button onclick="QRS.elegirTipo('${t}')" class="text-left border-2 ${bloq ? 'border-slate-100 bg-slate-50' : 'border-slate-200 hover:border-green-500'} rounded-xl p-4">
-          <p class="font-semibold">${TIPOS[t].emoji} ${TIPOS[t].nombre} ${bloq ? '<span class="text-[11px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full ml-1">Desde Comercial</span>' : ''}</p>
+          <p class="font-semibold">${TIPOS[t].emoji} ${TIPOS[t].nombre} ${bloq ? '<span class="text-[11px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full ml-1">Desde Business</span>' : ''}</p>
           <p class="text-xs text-slate-500 mt-1">${TIPOS[t].desc}</p></button>`;
       }).join('') + '</div>';
     } else {
@@ -303,6 +332,10 @@ const QRS = (() => {
         icono: r.querySelector('[data-k=icono]').value, etiqueta: r.querySelector('[data-k=etiqueta]').value, url: r.querySelector('[data-k=url]').value
       }));
     }
+    if (m.tipo === 'Contactos') {
+      f.titulo = v('f-titulo');
+      f.contactos = [...document.querySelectorAll('.fila-contacto')].map(r => ({ nombre: r.querySelector('[data-k=nombre]').value, cargo: r.querySelector('[data-k=cargo]').value, telefono: r.querySelector('[data-k=telefono]').value, mensaje: r.querySelector('[data-k=mensaje]').value }));
+    }
     if (m.tipo === 'Texto') {
       f.titulo = v('f-titulo'); f.nota = v('f-nota');
       f.items = [...document.querySelectorAll('.fila-item')].map(r => ({ etiqueta: r.querySelector('[data-k=etiqueta]').value, valor: r.querySelector('[data-k=valor]').value }));
@@ -321,6 +354,7 @@ const QRS = (() => {
     sincronizar(); const f = S.modal.form;
     if (que === 'enlaces') f.enlaces.push({ etiqueta: '', url: '', icono: 'web' });
     if (que === 'items') f.items.push({ etiqueta: '', valor: '' });
+    if (que === 'contactos') f.contactos.push({ nombre: '', cargo: '', telefono: '', mensaje: 'Hola, te escribo desde tu código QR' });
     renderModal();
   }
   function quitar(que, i) { sincronizar(); S.modal.form[que].splice(i, 1); renderModal(); }
@@ -339,6 +373,7 @@ const QRS = (() => {
     const conContenido = (lista) => (lista || []).filter(e => (e.etiqueta || '').trim() || (e.url || '').trim());
     if (m.tipo === 'Enlaces') body.datos = { titulo: f.titulo, enlaces: conContenido(f.enlaces) };
     if (m.tipo === 'Texto') body.datos = { titulo: f.titulo, items: f.items, nota: f.nota };
+    if (m.tipo === 'Contactos') body.datos = { titulo: f.titulo, contactos: (f.contactos || []).filter(c => (c.nombre || '').trim() || (c.telefono || '').trim()) };
     if (m.tipo === 'Ruleta') {
       body.datos = {
         titulo: f.titulo, periodo_dias: f.periodo_dias, validez: f.validez, enlaces: conContenido(f.enlaces),

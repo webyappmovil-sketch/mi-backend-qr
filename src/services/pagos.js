@@ -5,6 +5,7 @@
 
 import { Negocio, Pago, Vendedor } from '../models/index.js';
 import { notificarAdmin, formatoEuros } from './notificaciones.js';
+import { PAIS } from '../config/pais.js';
 
 /**
  * Activa un negocio y registra la renovación por 30 días.
@@ -69,7 +70,7 @@ export async function encontrarNegocioPorMetadata(metadata = {}) {
 
 /* ═════════ Registro de pagos y aviso al administrador ═════════ */
 
-export const PRECIOS_CENTIMOS = { Pro: 1999, Business: 2999, Papel: 1000, Vinilo: 2000 };
+export const PRECIOS_CENTIMOS = { Starter: PAIS.planes.Starter.precio_centimos, Pro: PAIS.planes.Pro.precio_centimos, Business: PAIS.planes.Business.precio_centimos, Papel: 1000, Vinilo: 2000 };
 
 const idDe = v => (v && typeof v === 'object' ? v.id : v) || null;
 

@@ -43,8 +43,37 @@ async function enviarPorBrevo({ from, to, subject, html, text }) {
   return r.json().catch(() => ({}));
 }
 
+/**
+ * Envío por la API web de Resend (HTTPS). Funciona en el plan gratuito de Render.
+ *
+ *   RESEND_API_KEY  clave de Resend (empieza por re_)
+ *   RESEND_FROM     remitente. Sin dominio verificado: onboarding@resend.dev (valor por defecto),
+ *                   y en ese caso Resend solo entrega al correo de TU propia cuenta de Resend
+ *                   (suficiente para recibir los avisos del administrador en AVISOS_EMAIL).
+ */
+async function enviarPorResend({ from, to, subject, html, text }) {
+  const destinatarios = (Array.isArray(to) ? to : String(to).split(',')).map(x => String(x).trim()).filter(Boolean);
+  const r = await fetch(process.env.RESEND_API_URL || 'https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.RESEND_API_KEY}` },
+    body: JSON.stringify({
+      from: process.env.RESEND_FROM || 'onboarding@resend.dev',
+      to: destinatarios,
+      subject,
+      ...(html ? { html } : {}),
+      ...(text ? { text } : {})
+    }),
+    signal: AbortSignal.timeout(15_000)
+  });
+  if (!r.ok) throw new Error(`Resend respondió ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return r.json().catch(() => ({}));
+}
+
 function crearTransporter() {
-  // 1) API web de Brevo (funciona en el plan gratuito de Render)
+  // 1) API web de Resend (gratuita; funciona en el plan gratuito de Render)
+  if (process.env.RESEND_API_KEY) return { sendMail: enviarPorResend };
+
+  // 2) API web de Brevo (también funciona en el plan gratuito de Render)
   if (process.env.BREVO_API_KEY) return { sendMail: enviarPorBrevo };
 
   // 2) SMTP clásico (solo funciona si el hosting no bloquea esos puertos)

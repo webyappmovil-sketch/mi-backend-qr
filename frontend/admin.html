@@ -233,6 +233,26 @@
       a.download = 'pagos.csv'; a.click();
     }
 
+    /* ───────── WhatsApp a los negocios: mensajes ya escritos ───────── */
+    let cfgCobro = null;
+    async function asegurarConfigCobro() {
+      if (cfgCobro) return;
+      try { cfgCobro = await API.request('/api/admin/config-cobro'); } catch (e) { cfgCobro = { instrucciones_pago: 'Te indico ahora cómo puedes pagar.', panel_url: location.origin + '/dashboard.html' }; }
+    }
+    const eurosWa = c => (Number(c) / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+    const fechaWa = iso => new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'long', year: 'numeric' });
+    const enlaceWa = (telefono, texto) => 'https://wa.me/' + String(telefono || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(texto);
+    function msgInstrucciones(plan, centimos, referencia) {
+      return `¡Hola! Gracias por elegir el plan *${plan}* 🙌\nImporte: ${eurosWa(centimos)} al mes (no incluye IVA)\n\n${cfgCobro.instrucciones_pago}\n\nCuando lo hagas, envíame el comprobante o dime con qué nombre pagaste.\nReferencia: ${referencia}\nActivo tu plan en cuanto lo vea.`;
+    }
+    function msgConfirmacion(plan, vence) {
+      return `✅ ¡Listo! Tu plan *${plan}* está activo hasta el *${fechaWa(vence)}*.\nYa puedes crear tus QR: ${cfgCobro.panel_url}\nPara que no se bloqueen, renueva antes de esa fecha.`;
+    }
+    function msgRenovacion(plan, vence, vencido, centimos, referencia) {
+      return `Hola, tu plan *${plan}* ${vencido ? 'venció el' : 'vence el'} *${fechaWa(vence)}*. ¿Lo renovamos? ${eurosWa(centimos)}/mes (no incluye IVA).\n\n${cfgCobro.instrucciones_pago}\nReferencia: ${referencia}`;
+    }
+    const botonWa = (url, texto) => `<a href="${escP(url)}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-green-700 hover:text-green-800">💬 ${escP(texto)}</a>`;
+
     async function cargarMetricas() {
       try {
         const m = await API.adminMetricas();
@@ -250,6 +270,7 @@
     }
     async function cargarNegocios() {
       try {
+        await asegurarConfigCobro();
         const data = await API.adminNegocios();
         const badge = { activo: 'bg-green-100 text-green-800', vencido: 'bg-red-100 text-red-800', suspendido: 'bg-red-100 text-red-800', pendiente: 'bg-amber-100 text-amber-800' };
         const fechaCorta = iso => new Date(iso).toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'short' });
@@ -271,7 +292,14 @@
               ${n.solicitud_pendiente ? '<span class="block mt-1 text-[11px] font-semibold text-amber-700">Pago por confirmar</span>' : ''}
             </td>
             <td class="px-5 py-3">
-              <div class="flex gap-2">
+              <div class="flex gap-2 flex-wrap">
+                ${(() => {
+                  const precio = Math.round(Number(n.pagado_eur || 0) * 100), dias = n.vence ? Math.ceil((new Date(n.vence) - Date.now()) / 86400000) : null;
+                  if (n.estado_pago === 'pendiente') return botonWa(enlaceWa(n.telefono_whatsapp, msgInstrucciones(n.nombre_plan, precio, n.referencia)), 'Instrucciones de pago');
+                  if (n.estado_pago === 'vencido') return botonWa(enlaceWa(n.telefono_whatsapp, msgRenovacion(n.nombre_plan, n.vence, true, precio, n.referencia)), 'Recordar renovación');
+                  if (n.estado_pago === 'activo' && n.vence) return botonWa(enlaceWa(n.telefono_whatsapp, msgConfirmacion(n.nombre_plan, n.vence)), 'Confirmación') + (dias !== null && dias <= 5 ? ' ' + botonWa(enlaceWa(n.telefono_whatsapp, msgRenovacion(n.nombre_plan, n.vence, false, precio, n.referencia)), 'Recordar renovación') : '');
+                  return '';
+                })()}
                 ${n.estado_pago !== 'activo' ? `<button onclick="cambiarEstado('${escP(n.id)}','Activo')" class="text-xs font-semibold text-brand-600 hover:text-brand-700">Activar 1 mes</button>` : ''}
                 ${n.estado_suscripcion !== 'Suspendido' ? `<button onclick="cambiarEstado('${escP(n.id)}','Suspendido')" class="text-xs font-semibold text-red-500 hover:text-red-600">Suspender</button>` : ''}
                 <button onclick="eliminarNegocio('${escP(n.id)}')" class="text-xs font-semibold text-slate-400 hover:text-red-600">Eliminar</button>
@@ -288,21 +316,22 @@
     async function cargarSolicitudes() {
       const cont = document.getElementById('panel-solicitudes');
       try {
+        await asegurarConfigCobro();
         const d = await API.request('/api/admin/solicitudes-pago?estado=Pendiente');
         const lista = d.solicitudes || [];
         if (!lista.length) { cont.innerHTML = '<div class="bg-white rounded-2xl border border-slate-200 p-5 text-sm text-slate-500">No hay pagos por confirmar.</div>'; return; }
         cont.innerHTML = `<div class="bg-amber-50 border border-amber-200 rounded-2xl overflow-hidden">
           <div class="p-4 border-b border-amber-200"><h2 class="font-bold">Pagos por confirmar (${lista.length})</h2>
-            <p class="text-xs text-amber-900/80">Mira en Revolut que ha entrado el importe, con el nombre que indica el negocio. Al confirmar se activa el plan un mes.</p></div>
+            <p class="text-xs text-amber-900/80">Escríbele con «Enviar instrucciones». Cuando hayas cobrado, pulsa Confirmar: se activa el plan un mes. Después, en Negocios, tienes el botón «Confirmación» para avisarle por WhatsApp.</p></div>
           <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="text-left text-amber-900/70"><tr>
-            <th class="px-4 py-2 font-medium">Negocio</th><th class="px-4 py-2 font-medium">Plan e importe</th><th class="px-4 py-2 font-medium">Pagó como</th><th class="px-4 py-2 font-medium">Referencia</th><th class="px-4 py-2 font-medium">Fecha</th><th></th></tr></thead>
+            <th class="px-4 py-2 font-medium">Negocio</th><th class="px-4 py-2 font-medium">Plan e importe</th><th class="px-4 py-2 font-medium">Solicitó</th><th class="px-4 py-2 font-medium">Referencia</th><th class="px-4 py-2 font-medium">Fecha</th><th></th></tr></thead>
           <tbody class="divide-y divide-amber-100 bg-white">${lista.map(x => `<tr>
             <td class="px-4 py-3"><p class="font-medium">${escP(x.negocio)}</p><p class="text-xs text-slate-400">${escP(x.negocio_email || '')}${x.negocio_whatsapp ? ' · ' + escP(x.negocio_whatsapp) : ''}</p></td>
             <td class="px-4 py-3">${escP(x.nombre_plan)}<p class="font-semibold">${escP(euros(x.importe_centimos))}</p></td>
             <td class="px-4 py-3">${escP(x.pagador_nombre)}${x.comentario ? '<p class="text-xs text-slate-400">' + escP(x.comentario) + '</p>' : ''}</td>
             <td class="px-4 py-3 font-mono text-xs">${escP(x.referencia || '')}</td>
             <td class="px-4 py-3 whitespace-nowrap text-slate-500">${escP(fechaPago(x.creada))}</td>
-            <td class="px-4 py-3 whitespace-nowrap"><button onclick="confirmarSolicitud('${escP(x.id)}')" class="text-xs font-semibold bg-green-600 text-white px-3 py-1.5 rounded-lg">Confirmar</button>
+            <td class="px-4 py-3 whitespace-nowrap">${botonWa(enlaceWa(x.negocio_whatsapp, msgInstrucciones(x.nombre_plan, x.importe_centimos, x.referencia)), 'Enviar instrucciones')} <button onclick="confirmarSolicitud('${escP(x.id)}')" class="text-xs font-semibold bg-green-600 text-white px-3 py-1.5 rounded-lg">Confirmar</button>
               <button onclick="rechazarSolicitud('${escP(x.id)}')" class="text-xs font-semibold text-red-600 px-2 py-1.5">Rechazar</button></td>
           </tr>`).join('')}</tbody></table></div></div>`;
       } catch (err) { toast(err.message, 'error'); }
